@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>進球人工確認</title>
+<style>
+body { font:17px system-ui; max-width:1100px; margin:30px auto; background:#101820; color:#eee }
+article { border-top:1px solid #567; padding:24px 0 }
+video { width:49%; max-height:360px } img { width:75%; display:block }
+button, select { font-size:18px; padding:10px }
+header { position:sticky; top:0; background:#101820; padding:12px; z-index:1 }
+</style>
+<header>
+<h1>進球人工確認</h1>
+<p>made＝確認進球；miss＝未進；uncertain＝看不清；candidate＝未檢查。只有 made 會輸出。</p>
+<p>標籤更動須按下載儲存，關閉頁面會遺失未下載的更動。</p>
+<button id="download">下載已標註的 project JSON</button>
+</header>
+<main id="events"></main>
+<script>
+const project = __PROJECT_JSON__;
+project.events.forEach((event, index) => {
+  const name = `event_${String(index).padStart(4, '0')}`;
+  const card = document.createElement('article');
+  card.innerHTML = `<h2></h2><video controls src="${name}.mp4"></video>
+    <video controls src="${name}_rim.mp4"></video>
+    <p>左：完整回合；右：籃框特寫。可用播放器調慢；下圖由左至右、由上至下，每格 0.05 秒。</p>
+    <img loading="lazy" src="${name}.jpg"><p>標籤 <select></select></p>`;
+  card.querySelector('h2').textContent = `${event.id} · 原片 ${event.time.toFixed(2)} 秒`;
+  const select = card.querySelector('select');
+  ['candidate', 'made', 'miss', 'uncertain'].forEach(label => select.add(new Option(label, label)));
+  select.value = event.label;
+  select.onchange = () => event.label = select.value;
+  document.querySelector('#events').append(card);
+});
+document.querySelector('#download').onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], {type:'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'reviewed_project.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+</script>
+</html>

@@ -1,0 +1,17 @@
+驗證日期：2026-12-02
+Python 單元測試：5 項通過（標籤篩選、時序、重複 ID、片長、事件範圍）。
+使用 DJI_20261130200853_0001_D.MP4 執行：
+- 848–851 秒候選掃描，產生 1 個 candidate，沒有自動標為 made。
+- 1 個事件的 HTML 確認頁、完整回合、籃框影片、逐格圖產生成功。
+- 1 個已標註事件匯出訓練片段及 manifest 成功。
+- 單段精華與兩段合併均通過 FFmpeg 完整解碼檢查。
+- 兩段合併片長 20.02 秒，H.264 1280×720 / 30 fps，AAC 48 kHz 雙聲道。
+未訓練 AI；未量測全場候選掃描的 precision/recall。
+瀏覽器標籤下載流程未做瀏覽器自動化測試。
+
+精簡與 uv 設定更新：highlights.py 150 行；確認頁改為獨立 review.html。
+5 項原有測試通過，原片候選掃描、確認頁產生、兩段合併與完整解碼回歸檢查通過。
+pyproject.toml 解析通過；imageio-ffmpeg 固定為本機已驗證的 0.8.2。
+uv 尚未安裝，下載因 DNS 失敗；未執行 uv sync，未產生 uv.lock。
+
+使用者安裝 uv 後再次驗證：已找到 ~/.local/bin/uv，uv sync 已建立 .venv（Python 3.12.8），但取得 PyPI imageio-ffmpeg 索引時 DNS 失敗。尚未完成同步及 uv 環境測試。

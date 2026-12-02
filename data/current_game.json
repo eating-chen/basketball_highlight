@@ -1,0 +1,114 @@
+{
+  "source": "/Users/lucas.chen/Downloads/DJI_20261130200853_0001_D.MP4",
+  "session_id": "DJI_20261130200853_0001_D",
+  "rim_crop": [
+    140,
+    140,
+    810,
+    450
+  ],
+  "highlight_crop": [
+    1280,
+    720,
+    320,
+    250
+  ],
+  "events": [
+    {
+      "id": "made_01",
+      "time": 849.6,
+      "start": 841.6,
+      "end": 851.6,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_02",
+      "time": 891.6,
+      "start": 883.6,
+      "end": 893.6,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_03",
+      "time": 1295.9,
+      "start": 1288.1,
+      "end": 1298.1,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_04",
+      "time": 1720.05,
+      "start": 1712.1,
+      "end": 1722.1,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_05",
+      "time": 2011.5,
+      "start": 2003.5,
+      "end": 2013.5,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_06",
+      "time": 2076.2,
+      "start": 2068.2,
+      "end": 2078.2,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_07",
+      "time": 2091.8,
+      "start": 2083.1,
+      "end": 2093.1,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_08",
+      "time": 2100.0,
+      "start": 2093.1,
+      "end": 2103.1,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_09",
+      "time": 2234.7,
+      "start": 2226.7,
+      "end": 2236.7,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "made_10",
+      "time": 2433.8,
+      "start": 2425.8,
+      "end": 2435.8,
+      "label": "made",
+      "note": "v4 籃框逐格確認穿網"
+    },
+    {
+      "id": "miss_v3_first",
+      "time": 435,
+      "start": 427,
+      "end": 437,
+      "label": "miss",
+      "note": "使用者指出 v3 誤判；不可收錄"
+    },
+    {
+      "id": "miss_v3_last",
+      "time": 1841,
+      "start": 1833,
+      "end": 1843,
+      "label": "miss",
+      "note": "使用者指出 v3 誤判；不可收錄"
+    }
+  ]
+}
