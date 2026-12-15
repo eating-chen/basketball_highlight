@@ -2,3 +2,10 @@ __pycache__/
 output/
 .venv/
 .DS_Store
+*.MP4
+
+.cloud_highlights.json
+client_secret*.json
+
+.chat_history.sqlite3*
+.chat_settings.json

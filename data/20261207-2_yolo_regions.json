@@ -1,0 +1,19 @@
+{
+  "source": "/home/eating/basketball_highlight/data/20261207-2.MP4",
+  "size": [
+    1920,
+    1080
+  ],
+  "hoop": [
+    985,
+    477,
+    1009,
+    493
+  ],
+  "crop": [
+    884,
+    281,
+    1109,
+    617
+  ]
+}

@@ -1,119 +1,263 @@
-# 籃球進球精華工具
+# 半場籃球精華剪輯
 
-在本機用 Python + FFmpeg 完成「找候選 → 人工確認 → 剪輯 → 匯出標註素材」。原片不會更動。已附這次 v4 的 10 個進球，以及使用者指出的 2 個未進球標註。
+適用於固定鏡頭、有原音、影格率為 `60000/1001`（約 59.94 fps）的 MP4。把整場原片交給 `predict`，看完精華後記下誤判編號，再用 `render` 重剪。**只剪新影片不用標時間，也不用重新訓練。**
 
-目前沒有訓練好的 AI 模型。`scan` 是籃框區域的畫格差異掃描，分數是動作量，不是進球機率；會漏球，也會抓到籃板、手、背景動作。必須看球從框上進入、穿網落下的連續畫面，不能只看球出現在籃框下方。
+[環境與權重](#環境與權重) · [剪輯與審片](#剪輯與審片) · [準備訓練資料](#準備訓練資料) · [訓練模型](#訓練模型) · [評估結果](#評估結果) · [上傳與分享](#上傳與分享) · [排錯](#排錯)
 
-## 快速開始
+## 環境與權重
 
-在終端機執行：
+以下指令在 Ubuntu 或 WSL 的專案根目錄執行。使用 Python 3.12、uv 和系統 FFmpeg。已裝好環境時，每次開新終端機只要切到專案並執行最後一行。
 
-```sh
-cd /Users/lucas.chen/Desktop/basketball_highlights
-uv run highlights.py check
+```bash
+cd ~/basketball_highlight
+sudo apt install ffmpeg fonts-dejavu-core
+uv sync --locked --extra detection
+source .venv/bin/activate
 ```
 
-使用 uv 管理 Python 3.12 環境及 `imageio-ffmpeg`（內含 FFmpeg）。先安裝 [uv](https://docs.astral.sh/uv/getting-started/installation/)，再執行：
+| 檔案 | 用途 | 如何取得 |
+|---|---|---|
+| `best.pt` | YOLO 定位籃框 | [上游籃球偵測模型](https://github.com/avishah3/AI-Basketball-Shot-Detection-Tracker)，類別 0 是球、1 是籃框 |
+| `output/even_training/train5/best.pt` | 預設的五部影片分類模型 | 從既有環境複製，或依下方步驟訓練 |
+| `output/even_training/train4/best.pt` | 選用的四部影片分類模型 | 使用 `--model 4` 時才需要 |
 
-```sh
-uv sync
-uv run highlights.py check
+原片與 `output/` 不隨 Git 同步。換電腦時記得另行複製，兩種 `best.pt` 不可互換。只有缺少根目錄的 YOLO 權重時才執行以下指令。
+
+```bash
+test -f best.pt || curl -fL https://raw.githubusercontent.com/avishah3/AI-Basketball-Shot-Detection-Tracker/master/best.pt -o best.pt
+sha256sum best.pt
 ```
 
-`pyproject.toml` 已固定 `imageio-ffmpeg==0.8.2`。第一次 `uv sync` 會建立 `.venv` 與 `uv.lock`；請保留產生的 `uv.lock`，之後可用 `uv sync --locked` 重建相同環境。uv 已安裝且已建立 `.venv`；本次 `uv sync` 因執行環境無法解析 `pypi.org` 而失敗，依賴安裝與 `uv.lock` 尚未完成。請在本機終端機執行 `uv sync`，成功後再執行下列指令。
+目前使用的 YOLO 檔案 SHA-256 為 `72c1e7c64cc6054db3dc5429385630f81c2136f5935fed546e6887bfe158d306`。若不同，先核對權重來源和版本。
 
-`highlights.py` 為 150 行，保留原指令；確認頁樣板另存 `review.html`。若想使用自己的 FFmpeg，可設定 `FFMPEG=/完整路徑/ffmpeg`。原有全域 Python 套件不會被改動。
+## 剪輯與審片
 
-## 重新輸出這次的 10 球
+### 1. 產生初版
 
-```sh
-uv run highlights.py render --out output/highlights_v4.mp4
+用 12 月 14 日第二部示範。換場次時修改 `date_id` 和 `game`，或直接指定原片路徑。範例另存到 `output/demo/`，避免碰到原先的成品。
+
+```bash
+date_id=20261214
+game=2
+src="data/$date_id/$date_id-$game.MP4"
+base="output/demo/$date_id-${game}_model5"
+ffprobe -v error -show_entries stream=codec_type,avg_frame_rate,sample_rate,nb_frames -of compact "$src"
+python highlights.py predict "$src" --model 5 --out "$base.mp4"
 ```
 
-依原片時間排序，僅輸出標記 `made` 的事件。保留原聲（原片若無聲音則輸出無聲）、30 fps、人物放大裁切；清除來源時間碼並重設時間戳記。逐段編碼，最後合併，避免同時開啟大量解碼器。輸出後自動完整解碼檢查，旁邊的 JSON 紀錄各段來源時間。既有精華檔不覆寫，重跑請換輸出檔名。AAC 合併可能有極小的封裝時間差，以播放器實際時長為準。
+先確認有影像、音軌和可讀取的總幀數。40 分鐘原片光是暫存裁切畫面就需要約 6.6 GiB，另需成品空間。若系統暫存區太小，可先執行 `mkdir -p output/tmp && export TMPDIR="$PWD/output/tmp"`。
 
-## 檢查與標註
+YOLO 從幾張參考畫面找到籃框，整場沿用同一個 128 × 128 區域。程式先找動作峰值（門檻 8），再從每個候選點前後約一秒的範圍取 16 幀給 R(2+1)D-18。進球分數大於 0.5 才剪入。每球保留前 5 秒、後 2 秒的全畫面和原音，重疊畫面會合併。
 
-```sh
-uv run highlights.py review --out output/review
-open output/review/index.html
+### 2. 看影片，記下要刪的編號
+
+| 初版輸出 | 怎麼用 |
+|---|---|
+| `output/demo/20261214-2_model5.mp4` | 正式畫質，H.264 影像與 AAC 音軌 |
+| `output/demo/preview/20261214-2_model5.mp4` | 五部模型額外輸出 MP3 音軌版，適合在 VS Code 審片 |
+| `output/demo/20261214-2_model5.json` | 記錄原片路徑、時間、分數和編號，重剪時要用 |
+
+同一版的兩支 MP4 編號相同。記下左上角黃色的 `highlight/數字`。若已有 12 月 14 日的比較結果，也可開啟 `output/20261214/index.html`。四部、五部及分歧影片各自編號，請用對應的 JSON。
+
+### 3. 排除誤判並重剪
+
+假設要刪第 5、7、8 球，在同一個終端機執行下方指令。請換成自己實際看到的編號。全部保留時直接用初版即可。
+
+```bash
+python highlights.py render --from-json "$base.json" --exclude-highlights 5 7 8
 ```
 
-每個事件會產生完整回合、4 秒籃框特寫與 20 fps 逐格圖。可使用瀏覽器播放器調慢播放。標記說明：
+預設產生 `${base}_reviewed.mp4` 和同名 JSON，也可以用 `--out` 自訂新檔名。重剪會讀取原片，沿用預測並從 1 重新編號。**第二輪請看 reviewed 影片，改用 reviewed JSON**。相鄰進球若共用畫面，刪掉一個編號後仍可能在另一球的前後看到同一動作。
 
-- `made`：已確認進球，會加入精華。
-- `miss`：未進球，保留作為負樣本。
-- `uncertain`：看不清楚，不加入精華，也不匯入訓練資料。
-- `candidate`：尚未檢查。
+## 準備訓練資料
 
-頁面更改後按「下載已標註的 project JSON」。**未下載的變更不會儲存**。瀏覽器不能直接覆寫本機專案；以下載的 JSON 繼續操作，例如：
+### 人工要記什麼
 
-```sh
-uv run highlights.py --project ~/Downloads/reviewed_project.json render --out output/reviewed_highlights.mp4
+看原片的播放時間，每顆進球記一段包含球穿過籃框的範圍，一行一球。保留相鄰的兩球，不必精確到小數秒。先確認整部的進球都記到了，漏標的球可能被當成負樣本。
+
+```text
+1. 00:04-00:08
+2. 00:43-00:46
+3. 01:12-01:15
 ```
 
-也可直接修改 JSON 或使用指令：
+這是 G05 的前三筆。現有程式只為 G05 提供這個 TXT 匯入器，要求 30 筆、編號連續、按時間排列且不重疊。其他影片先依此格式記錄也可以，但要轉成下方 JSON 才能評估。
 
-```sh
-uv run highlights.py label made_01 uncertain
+### 目前五部影片的分配
+
+表內是**進球數**。每部影片各自按時間分組，相隔 12 秒以內的進球歸在同組，避免相近畫面同時出現在訓練和評估中。開發集用來選模型，測試集留作最後驗收。
+
+| 編號 | 原片 | Train | Dev／Val | Test | 合計 |
+|---|---|---:|---:|---:|---:|
+| G01 | `data/20261207-1.MP4` | 55 | 12 | 12 | 79 |
+| G02 | `data/20261207-2.MP4` | 15 | 3 | 3 | 21 |
+| G03 | `data/20261207-3.MP4` | 38 | 8 | 8 | 54 |
+| G04 | `data/20261130/20261130-1.MP4` | 40 | 8 | 8 | 56 |
+| G05 | `data/20261130/20261130-2.MP4` | 21 | 4 | 5 | 30 |
+| 合計 | | **169** | **35** | **36** | **240** |
+
+- G01～G04 讀取原片旁的 `影片檔名_made_ranges.json`。G02 還需 `data/20261207-2_confirmed_misses.json`。其餘負樣本由程式從遠離標註的訓練片段挑選，不必逐球標記所有沒進的球。
+- G05 讀取 `data/20261130/20261130-2.txt`，準備資料時會重寫對應的 `_made_ranges.json`。要修正 G05，先改 TXT。
+- 可用 `python -m tools.review_ranges --game 1` 產生核對影片，再開 `output/range_review/index.html`。支援 G01～G04。每球多留前後各 2 秒，網頁匯出的修正清單需手動更新到標註。
+
+以下為 G01 的單筆格式範例。時間單位為秒，`source` 必須指向與預測相同的原片。
+
+```json
+{
+  "source": "data/20261207-1.MP4",
+  "events": [
+    {"id": 1, "start": 29, "end": 31, "range": "00:29–00:31"}
+  ]
+}
 ```
 
-`data/seed_v4.json` 是原始標註備份，`data/current_game.json` 是預設工作檔。
+## 訓練模型
 
-## 處理另一場影片
+`train_even.py` 目前用固定的 G01～G05 重現實驗，訓練的是 R(2+1)D-18 進球／未進球分類器，YOLO 權重維持不變。**只想拿現有模型剪影片，直接回到[剪輯與審片](#剪輯與審片)。**
 
-```sh
-uv run highlights.py --project data/new_game.json init /完整路徑/影片.MP4
+### 1. 準備五部影片的樣本
+
+已有 `output/even_training/G01.json` 到 `G05.json` 和對應的 `frames.rgb`，且原片與標註都沒改過，可以跳到下一步。首次建立時，五部 RGB 快取共需約 27 GiB，另留空間給權重與中間檔。
+
+```bash
+for game in 1 2 3 4 5; do
+  python train_even.py --prepare "$game" || break
+done
 ```
 
-先用文字編輯器設定 `data/new_game.json`：
+`--prepare 5` 只處理第 5 部，最後會讀取前四部的結果來匯出 `output/even_training/five_game_splits.csv`。請確認迴圈成功跑到 G05，再檢查 CSV 的 `split` 欄。遇到舊快取錯誤請看[排錯](#排錯)。
 
-- `rim_crop`：籃框與籃網區域 `[寬, 高, 左上角x, 左上角y]`。
-- `highlight_crop`：精華畫面裁切區域，同樣格式。
-- `session_id`：每次拍攝／每場比賽的識別碼。
+| 影片 | 128 × 128 裁切方式 | RGB 快取位置 |
+|---|---|---|
+| G01～G03 | 固定左上角 (932, 424) | `output/even_crops/G01/` 至 `G03/` |
+| G04 | 固定左上角 (824, 472) | `output/G04_scan/` |
+| G05 | YOLO 自動定位 | `output/full_game5/` |
 
-預設座標**只適用於這次固定機位**，不要直接套用不同鏡位。座標使用原片像素，裁切範圍不可超出原片；精華寬高建議偶數。相機移動的影片須分段重新設定。可先手動新增一個時間點，用 `review` 確認裁切。
+每個進球區間挑一段動作明顯的短片，再加入未進球及背景片段。因此五部共有 **924 筆訓練樣本，其中 169 筆為進球**。開發集的 232 個候選點用來比對 35 顆人工標記的進球。
 
-```sh
-uv run highlights.py --project data/new_game.json add 120.5
-uv run highlights.py --project data/new_game.json review --out output/new_review
+### 2. 選擇訓練版本
+
+```bash
+python train_even.py --train 5
 ```
 
-候選掃描先試 60 秒，再擴大範圍（`--start` 與 `--seconds` 都以秒為單位）：
+第一次需要下載 Kinetics-400 預訓練權重。離線環境可在同一條指令加上 `--weights /path/to/r2plus1d_18-91a641e6.pth`，程式會檢查 SHA-256 前綴。不要傳入 YOLO 或已訓練好的二分類權重。
 
-```sh
-uv run highlights.py --project data/new_game.json scan --start 0 --seconds 60 --threshold 3 --gap 3
-uv run highlights.py --project data/new_game.json review --out output/new_review
+| 指令 | 訓練影片 | 驗證影片 | 用途 |
+|---|---|---|---|
+| `python train_even.py --train 5` | G01～G05 | G01～G05 | 目前預設剪輯模型 |
+| `python train_even.py --train 4` | G01～G04 | G01～G04 | 四部模型，可用 `predict --model 4` |
+| `python train_even.py --train 3` | G01～G03 | G01～G04 | 舊實驗，仍要準備 G04 |
+
+每列只使用各影片對應的 train 或 val 時段。請分開執行 `--prepare` 與 `--train`。不帶參數時只會準備前四部並訓練三部、四部版本。
+
+程式使用 CPU，先訓練線性分類層，再微調影片模型。兩輪微調讓每筆樣本各用一次原方向與水平翻轉，並且同一短片的 16 幀共用亮度、對比調整。現有流程記錄為 `linear_2`、`paired_3`、`paired_4`，用開發集事件 F1 選出最佳權重。
+
+### 3. 確認結果與重新訓練
+
+以五部版為例，結果位於 `output/even_training/train5/`。
+
+| 檔案 | 用途 |
+|---|---|
+| `best.pt` | `predict --model 5` 實際讀取的權重 |
+| `metrics.csv`、`summary.json` | 各輪指標、最佳輪次及停止原因 |
+| `initial.pt`、`resume.pt` | 初始權重與續訓狀態 |
+| `replay_4.json` | 第 4 輪權重重算驗證結果，最佳輪次可能不同 |
+
+**重跑相同指令不一定會重新訓練。** 有 `summary.json` 時會跳過訓練並重算驗證；只有續訓狀態時會嘗試接續。若要從頭再訓練，先把整個 `train5/` 備份到其他位置，確認原路徑空出後再執行。新權重產生前，該版本無法剪片。
+
+### 4. 新增第六部或修正標註
+
+新影片先保存原片和完整進球區間。若只需要測模型，直接用 `predict` 和下方評估流程。要加入訓練，現有程式仍需調整以下位置。
+
+1. [training/prepare_even.py](training/prepare_even.py) 與 [training/prepare_game5.py](training/prepare_game5.py) 定義來源、總幀數、裁切、快取與切分。新機位要重新確認籃框位置。
+2. [train_even.py](train_even.py) 限制可選影片數和預期樣本數。加入新片後需同步更新資料載入與檢查。若要用新模型剪片，還要更新 [highlights.py](highlights.py) 的 `--model` 選項。
+3. 修改 G01～G04 標註後，要先備份並重建對應的 `G0N_split.json`。G01～G03 在 `output/game3_experiment/`，G04 在 `output/game4_paired/`。既有切分檔會優先沿用，單改標註不會更新裡面的進球時間。若改過原片或裁切座標，也需重建對應 RGB 快取。
+
+## 評估結果
+
+### 比較四部和五部模型
+
+兩版都已訓練完成、五部快取齊全後，執行以下指令，讓兩者使用同一組開發集候選點。
+
+```bash
+python -m training.compare_game5
+cat output/even_training/five_game_dev/comparison.csv
 ```
 
-`threshold` 越低候選越多；`gap` 是候選間最短秒數，太大可能漏掉補籃。掃描避開現有事件附近，保留原標籤。全片解碼需要時間，會顯示每分鐘進度。掃描時間點不一定是進球瞬間，確認時可手動修正事件的 `time`、`start`、`end`；時間是原片起點起算秒數，片段需長 10–15 秒並包含事件。不要把未看到結果的最後幾秒標為 made。
+本機既有報表的 `dev=all` 結果如下。直接比較各自的 `summary.json` 會混用不同的驗證影片。
 
-## 未來訓練 AI
+| 模型 | 命中 TP | 誤判 FP | 漏判 FN | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|---:|
+| 四部 | 31 | 3 | 4 | 91.2% | 88.6% | **89.9%** |
+| 五部 | 30 | 5 | 5 | 85.7% | 85.7% | **85.7%** |
 
-可以用這些人工標註微調影片分類模型。適合判斷的是「籃框附近一段連續影像是否進球」，單張球在籃框下方的圖片容易造成這次的誤判。
+這次加入第 5 部後，開發集 F1 沒有提高。這 35 球來自既有影片的保留時段，尚未反映 36 球測試集或新場次的表現。訓練時各影片依訓練區間選動作門檻，整片 `predict` 則固定使用 8，兩種結果要分開看。
 
-```sh
-uv run highlights.py dataset --out output/dataset
+### 評估一部完整影片
+
+以下示範用五部模型掃描 G02，請換成自己的原片與標註即可。G02 有部分時段用於訓練，這裡只示範指令。評估模型時用**人工排除前**的 JSON。
+
+```bash
+python highlights.py predict data/20261207-2.MP4 --out output/demo/g02_model5.mp4
+python evaluate_highlights.py \
+  --truth data/20261207-2_made_ranges.json \
+  --predictions output/demo/g02_model5.json \
+  --out output/demo/g02_report.json
 ```
 
-會匯出 `made/`、`miss/` 的 4 秒籃框片段與 `manifest.json`；紀錄來源、事件與 `session_id`，不匯出 uncertain/candidate。不同專案請使用不同輸出資料夾，避免同名素材覆蓋。此命令準備資料，不會啟動訓練。
+預測時間落在人工區間內就算命中，每球最多配對一次。預設容許誤差為 0 秒，可加 `--tolerance 0.5` 向兩端各放寬半秒。比較模型時請固定相同標準。開啟同名 CSV 可逐筆查看誤判和漏判。
 
-建議下一階段：
+## 上傳與分享
 
-1. 持續收集多場、不同球員與光線的進球和未進球。尤其保留打框彈出、擦網、籃板、遮擋等易混淆負樣本。這次 10 正例、2 負例只夠建立流程，無法證明模型可靠。
-2. 按整場拍攝切分 train/validation/test；相同回合、相鄰片段及其增強版本不能跨組。先保留獨立場次做測試，不要把同片切出的近似畫面隨機分散到訓練及測試集。
-3. 使用預訓練影片分類模型微調 made/miss，另外保留看不清楚時交由人工處理的機制。可從 VideoMAE 或 Torchvision 的影片分類模型開始，避免從零訓練。
-4. 用驗證集調門檻，優先看 precision（收錄的球有多少真的進），同時記錄 recall（真正進球有多少被找到）。最後在未參與調整的整場影片測試，包含候選掃描漏掉的進球，不能只測已找到的片段。
-5. 初期模型只負責排序候選；人工確認後才寫入 made。積累更多跨場測試證據，再決定是否讓高信心結果自動收錄。模型分數需要校準，不能直接宣稱是準確的進球機率。
+**2026-12-15 筆記**　rclone 共用登入遇到 Google `403 rate_limit_exceeded`。12 月 14 日的三支影片先採手動上傳。從 `output/20261214/` 選取 `20261214-1_model5_reviewed.mp4`、`20261214-2_model5_reviewed.mp4`、`20261214-3_model5_reviewed.mp4`，放到 Drive 的 `basketball/20261214`。先檢查同名檔，再將影片設為「知道連結的任何人／檢視者」，用無痕視窗驗證。
 
-官方參考：
-- [Hugging Face：VideoMAE 影片分類微調](https://huggingface.co/docs/transformers/tasks/video_classification)
-- [Torchvision：影片分類模型](https://docs.pytorch.org/vision/stable/models.html)
+### 用 Python 上傳
 
-## 測試
+安裝 rclone。首次在新電腦設定時，將 `FOLDER_ID` 換成 Drive 目標資料夾網址中 `/folders/` 後面的 ID。已有 `.cloud_highlights.json` 可省略 `--folder-id FOLDER_ID`。
 
-```sh
-uv run python -m unittest discover -s tests -v
+```bash
+sudo apt install rclone
+python cloud_highlights.py setup --folder-id FOLDER_ID
 ```
 
-`output/` 放產生的影片、確認頁與資料集，`data/` 放來源路徑和人工標註。來源 MP4 不複製進專案。更換原片位置時請修改 JSON 的 `source`。
+若共用登入受到限制，依 [rclone OAuth 說明](https://rclone.org/drive/#making-your-own-client-id) 啟用 Google Drive API，加入自己的測試帳號並建立「桌面應用程式」用戶端。下載 JSON 後，改用下列指令設定，換成實際檔案路徑和資料夾 ID。
+
+```bash
+python cloud_highlights.py setup --client-json ~/Downloads/basketball.json --folder-id FOLDER_ID
+```
+
+自訂 OAuth 設定存放在 `~/.config/basketball_highlights/`。後續 `setup`、`mkdir`、`upload` 自動沿用。測試模式授權通常七天到期。不要分享或提交憑證。
+
+```bash
+python cloud_highlights.py mkdir 20261214
+python cloud_highlights.py upload output/20261214/*_model5_reviewed.mp4 --dir 20261214 --share
+```
+
+`upload --dir` 會自動建立缺少的子目錄，可省略 `mkdir`。同名同內容會沿用，重名或內容不同時會停止。**`--share` 開放知道連結的人檢視影片**。只沿用既有權限請用 `--no-share`，這不會撤銷既有分享。
+
+### Google Chat 與舊版流程
+
+- 目前本機的 `send_chatbot.py` 直接使用正式群組 Webhook。執行前先確認收件群組和三個影片連結。現版沒有預覽開關，帶 `--preview` 仍可能真的送出。不要將含 Webhook 的檔案提交到 Git。
+- `cloud_highlights.py --drive` 的收件、審片、Gmail 與 cron 操作見[舊版雲端流程](docs/drive-inbox.md)。它使用 `auto --method yolo`，與本頁的五部模型分開。
+- 舊版人工標記可用 `python highlights.py -h` 查看 `init`、`scan`、`review`、`label`、`dataset`。單獨查看 YOLO 軌跡偵測選項可用 `python shot_detector.py -h`。
+
+## 排錯
+
+| 現象 | 處理方式 |
+|---|---|
+| 找不到 `best.pt` | 在專案根目錄執行，確認 YOLO 與指定版本的分類權重都在正確位置。 |
+| `No stable hoop` 或籃框靠近邊界 | 檢查原片開頭是否看得到完整籃框。跟拍、移動機位和頻繁切換鏡頭不適合這條流程。 |
+| 影格率錯誤 | 用上方 `ffprobe` 檢查。程式嚴格比對 `60000/1001`，整數 60 fps 也會被拒絕。 |
+| 輸出已存在 | MP4 或同名 JSON 任一存在都會停止。改用新的 `--out`，保留原版供對照。 |
+| VS Code 沒聲音 | 五部版開 `preview/` 下的 MP4。其他播放器或上傳請用上一層的 AAC 版。 |
+| `KeyError: 'frames'` | G05 舊版 `output/full_game5/crop.json` 缺少幀數。若資料已備妥可跳過準備。要重新解碼時，先將整個 `output/full_game5/` 移到備份位置，再跑 `python train_even.py --prepare 5`。 |
+| `Invalid decoded frame count` | 檢查是否使用原始五部影片。重新剪過或轉檔的版本可能與固定幀數不同。 |
+
+### 本機測試
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+目前 `tests/test_chatbot.py` 仍依賴舊版 Chat 的 `SETTINGS` 和預覽功能，會有 3 項錯誤。單獨檢查影片流程可執行 `python -m unittest discover -s tests -p 'test_r2*.py'`。

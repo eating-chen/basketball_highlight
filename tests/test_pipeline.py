@@ -8,7 +8,7 @@ from highlights import selected, validate
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        self.p=json.loads((Path(__file__).resolve().parents[1]/'data/seed_v4.json').read_text())
+        self.p=json.loads((Path(__file__).resolve().parent/'fixtures/seed_v4.json').read_text())
         self.p['source']=__file__  # Validation does not depend on Lucas's media location.
 
     def test_only_confirmed_and_chronological(self):
