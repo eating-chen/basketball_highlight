@@ -1,9 +1,10 @@
 """Keep the basketball CLI's custom Google OAuth credentials outside the project."""
-from contextlib import contextmanager
+
 import json
 import os
-from pathlib import Path
 import re
+from contextlib import contextmanager
+from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
@@ -13,13 +14,19 @@ def install_client(source, target, remote):
     if not isinstance(client, dict):
         raise ValueError("請使用 Google OAuth 桌面應用程式的 JSON")
     client_id, secret = client.get("client_id"), client.get("client_secret")
-    if not (isinstance(client_id, str) and re.fullmatch(r"[\w.-]+\.apps\.googleusercontent\.com", client_id)
-            and isinstance(secret, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", secret)):
+    if not (
+        isinstance(client_id, str)
+        and re.fullmatch(r"[\w.-]+\.apps\.googleusercontent\.com", client_id)
+        and isinstance(secret, str)
+        and re.fullmatch(r"[A-Za-z0-9_.-]+", secret)
+    ):
         raise ValueError("Google OAuth 用戶端 ID 或密鑰格式錯誤")
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Only copy these fields. Never accept custom authorization endpoints from JSON.
     with NamedTemporaryFile("w", dir=target.parent, delete=False) as output:
-        output.write(f"[{remote}]\ntype = drive\nscope = drive\nclient_id = {client_id}\nclient_secret = {secret}\n")
+        output.write(
+            f"[{remote}]\ntype = drive\nscope = drive\nclient_id = {client_id}\nclient_secret = {secret}\n"
+        )
     Path(output.name).replace(target)
 
 

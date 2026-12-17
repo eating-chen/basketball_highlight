@@ -1,73 +1,173 @@
 # 半場籃球精華剪輯
 
-適用於固定鏡頭、有原音、影格率為 `60000/1001`（約 59.94 fps）的 MP4。把整場原片交給 `predict`，看完精華後記下誤判編號，再用 `render` 重剪。**只剪新影片不用標時間，也不用重新訓練。**
+用固定鏡頭拍下半場比賽，`predict` 會找出疑似進球，輸出有編號的精華影片。看完後用 `render` 排除誤判，保留原音。使用現成模型不需要標註或訓練。
 
-[環境與權重](#環境與權重) · [剪輯與審片](#剪輯與審片) · [準備訓練資料](#準備訓練資料) · [訓練模型](#訓練模型) · [評估結果](#評估結果) · [上傳與分享](#上傳與分享) · [排錯](#排錯)
+| 我想做什麼 | 從哪裡開始 | 另外要準備什麼 |
+|---|---|---|
+| 第一次在本機跑起來 | [安裝](#本機安裝) → [試跑](#第一次試跑) | 可直接產生測試畫面，免原片、權重與雲端帳號 |
+| 自動剪一場比賽 | [準備權重](#環境與權重) → [剪輯與審片](#剪輯與審片) | 原片、YOLO 和一份分類權重 |
+| 依既有編號重剪 | [排除誤判並重剪](#3-排除誤判並重剪) | 原片和初版 JSON，免權重 |
+| 開發或重現訓練 | [檔案用途](#檔案用途) · [本機測試](#本機測試) · [準備訓練資料](#準備訓練資料) · [訓練模型](#訓練模型) | 訓練才需要對應場次的原片與標註 |
 
-## 環境與權重
+其他操作見[評估結果](#評估結果)、[上傳與分享](#上傳與分享)和[排錯](#排錯)。
 
-以下指令在 Ubuntu 或 WSL 的專案根目錄執行。使用 Python 3.12、uv 和系統 FFmpeg。已裝好環境時，每次開新終端機只要切到專案並執行最後一行。
+## 本機安裝
+
+### 1. 安裝工具
+
+以下範例使用 Bash 或 Zsh。Windows 請在 WSL 的 Ubuntu 終端機內操作，包含下載專案和執行指令。完整剪輯建議使用 Ubuntu，程式的編號字型路徑指向 Linux 的 DejaVu Sans Bold。
+
+**Ubuntu／WSL**（已安裝 uv 可跳過最後三行）
 
 ```bash
-cd ~/basketball_highlight
-sudo apt install ffmpeg fonts-dejavu-core
+sudo apt update
+sudo apt install -y git ffmpeg fonts-dejavu-core pipx libgl1
+pipx install uv
+pipx ensurepath
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+**macOS**（已安裝 [Homebrew](https://brew.sh/)）
+
+```bash
+brew install git uv ffmpeg
+```
+
+### 2. 下載到自己的電腦
+
+先確認有儲存庫的讀取權限。以下會在家目錄建立 `basketball_highlights/`。已有專案副本就直接進入該資料夾。
+
+```bash
+cd ~
+git clone https://github.com/eating-chen/basketball_highlight.git basketball_highlights
+cd basketball_highlights
+```
+
+也可從 [GitHub 專案頁面](https://github.com/eating-chen/basketball_highlight) 選 **Code → Download ZIP**，解壓縮後進入含有 `pyproject.toml` 和 `highlights.py` 的資料夾。若團隊指定分支，下載前先選對分支。GitHub 只會提供已推送的版本。
+
+### 3. 建立 Python 環境
+
+在專案根目錄執行。uv 會依照 `.python-version` 使用 Python 3.12，依 `uv.lock` 建立本機的 `.venv/`。首次安裝會下載 PyTorch 等套件，使用 CPU 即可。
+
+```bash
 uv sync --locked --extra detection
+source .venv/bin/activate
+python --version
+python highlights.py -h
+ffmpeg -version
+ffprobe -version
+```
+
+看到 Python 3.12、包含 `predict` 和 `render` 的指令清單，以及兩個影音工具的版本即可繼續。之後每次開新終端機只需執行以下兩行，使用 ZIP 時請換成自己的解壓縮路徑。更新依賴後再跑一次 `uv sync --locked --extra detection`。
+
+```bash
+cd ~/basketball_highlights
 source .venv/bin/activate
 ```
 
-| 檔案 | 用途 | 如何取得 |
-|---|---|---|
-| `best.pt` | YOLO 定位籃框 | [上游籃球偵測模型](https://github.com/avishah3/AI-Basketball-Shot-Detection-Tracker)，類別 0 是球、1 是籃框 |
-| `output/even_training/train5/best.pt` | 預設的五部影片分類模型 | 從既有環境複製，或依下方步驟訓練 |
-| `output/even_training/train4/best.pt` | 選用的四部影片分類模型 | 使用 `--model 4` 時才需要 |
+## 第一次試跑
 
-原片與 `output/` 不隨 Git 同步。換電腦時記得另行複製，兩種 `best.pt` 不可互換。只有缺少根目錄的 YOLO 權重時才執行以下指令。
+以下產生 12 秒的彩條影片，手動在第 6 秒放入一個候選事件，再產生審片網頁。這能驗證影片讀寫、專案 JSON 和審片流程，不會執行模型推論或上傳檔案。
 
 ```bash
-test -f best.pt || curl -fL https://raw.githubusercontent.com/avishah3/AI-Basketball-Shot-Detection-Tracker/master/best.pt -o best.pt
-sha256sum best.pt
+demo=output/first-run
+mkdir -p "$demo"
+ffmpeg -v error -n -f lavfi -i "smptebars=size=1920x1080:rate=30:duration=12" \
+  -c:v libx264 -pix_fmt yuv420p "$demo/sample.mp4"
+python highlights.py --project "$demo/game.json" init "$demo/sample.mp4"
+python highlights.py --project "$demo/game.json" add 6
+python highlights.py --project "$demo/game.json" check
+python highlights.py --project "$demo/game.json" review --out "$demo/review"
 ```
 
-目前使用的 YOLO 檔案 SHA-256 為 `72c1e7c64cc6054db3dc5429385630f81c2136f5935fed546e6887bfe158d306`。若不同，先核對權重來源和版本。
+預期會看到 **1 個事件、0 個確認進球**。用瀏覽器打開 `output/first-run/review/index.html`，應有一張候選卡、兩段影片和一張逐格圖。重跑時請換新的 `demo` 目錄。這支 30 fps 彩條片只適合測試人工流程。
+
+## 環境與權重
+
+**預設的 `predict` 還需要一份 Git 沒有附上的分類權重。** 請向模型維護者取得對應版本，或依[訓練模型](#訓練模型)自行建立。兩種模型都叫 `best.pt`，用途不同，請分開存放。
+
+| 相對於專案根目錄的路徑 | 用途 | 來源 |
+|---|---|---|
+| `best.pt` | YOLO 定位籃框 | Git 已包含，來自[上游籃球偵測模型](https://github.com/avishah3/AI-Basketball-Shot-Detection-Tracker) |
+| `output/even_training/train5/best.pt` | 預設的五部影片分類模型 | 另行取得 |
+| `output/even_training/train4/best.pt` | 四部影片分類模型 | 使用 `--model 4` 時才需要，可省略五部版 |
+
+例如，將收到的五部版權重另存成 `~/Downloads/train5-best.pt`，再執行以下指令。`cp -n` 會保留原有檔案。
+
+```bash
+mkdir -p output/even_training/train5
+cp -n "$HOME/Downloads/train5-best.pt" output/even_training/train5/best.pt
+ls -lh best.pt output/even_training/train5/best.pt
+ffmpeg -hide_banner -filters | grep drawtext
+```
+
+確認兩份檔案都有內容，且最後一行列出 `drawtext`。macOS 上若找不到這個濾鏡或字型，請看[排錯](#排錯)。根目錄 YOLO 的 SHA-256 為 `72c1e7c64cc6054db3dc5429385630f81c2136f5935fed546e6887bfe158d306`，可用 `shasum -a 256 best.pt` 或 `sha256sum best.pt` 核對。
 
 ## 剪輯與審片
 
 ### 1. 產生初版
 
-用 12 月 14 日第二部示範。換場次時修改 `date_id` 和 `game`，或直接指定原片路徑。範例另存到 `output/demo/`，避免碰到原先的成品。
+原片可留在本機任何位置。把下方 `src` 換成實際路徑，保留雙引號以支援空格。先檢查有影像、音軌、可讀取的 `nb_frames`，以及影像的 `avg_frame_rate=60000/1001`（約 59.94 fps）。整數 60 fps 也不適用。
 
 ```bash
-date_id=20261214
-game=2
-src="data/$date_id/$date_id-$game.MP4"
-base="output/demo/$date_id-${game}_model5"
+src="$HOME/Movies/game.MP4"
+base="output/demo/game_model5"
 ffprobe -v error -show_entries stream=codec_type,avg_frame_rate,sample_rate,nb_frames -of compact "$src"
+```
+
+確認符合條件後，在同一個終端機執行。40 分鐘原片光是暫存裁切畫面就需要約 6.6 GiB，另需成品空間。若系統暫存區太小，可先執行 `mkdir -p output/tmp && export TMPDIR="$PWD/output/tmp"`。
+
+```bash
 python highlights.py predict "$src" --model 5 --out "$base.mp4"
 ```
 
-先確認有影像、音軌和可讀取的總幀數。40 分鐘原片光是暫存裁切畫面就需要約 6.6 GiB，另需成品空間。若系統暫存區太小，可先執行 `mkdir -p output/tmp && export TMPDIR="$PWD/output/tmp"`。
-
 YOLO 從幾張參考畫面找到籃框，整場沿用同一個 128 × 128 區域。程式先找動作峰值（門檻 8），再從每個候選點前後約一秒的範圍取 16 幀給 R(2+1)D-18。進球分數大於 0.5 才剪入。每球保留前 5 秒、後 2 秒的全畫面和原音，重疊畫面會合併。
+
+目前 `predict` 及 R(2+1)D 重剪沿用原本的 `30000/1001` fps 輸出時間軸，來源為 `60000/1001` fps。舊版 `auto` 和人工標註流程的片段維持 30 fps。模型取樣和原片事件時間都以來源影格為準。
 
 ### 2. 看影片，記下要刪的編號
 
 | 初版輸出 | 怎麼用 |
 |---|---|
-| `output/demo/20261214-2_model5.mp4` | 正式畫質，H.264 影像與 AAC 音軌 |
-| `output/demo/preview/20261214-2_model5.mp4` | 五部模型額外輸出 MP3 音軌版，適合在 VS Code 審片 |
-| `output/demo/20261214-2_model5.json` | 記錄原片路徑、時間、分數和編號，重剪時要用 |
+| `output/demo/game_model5.mp4` | 正式畫質，H.264 影像與 AAC 音軌 |
+| `output/demo/preview/game_model5.mp4` | 五部模型額外輸出 MP3 音軌版，適合在 VS Code 審片 |
+| `output/demo/game_model5.json` | 記錄原片路徑、時間、分數和編號，重剪時要用 |
 
 同一版的兩支 MP4 編號相同。記下左上角黃色的 `highlight/數字`。若已有 12 月 14 日的比較結果，也可開啟 `output/20261214/index.html`。四部、五部及分歧影片各自編號，請用對應的 JSON。
 
 ### 3. 排除誤判並重剪
 
-假設要刪第 5、7、8 球，在同一個終端機執行下方指令。請換成自己實際看到的編號。全部保留時直接用初版即可。
+假設要刪第 5、7、8 球，沿用前面的 `base`。若剛開啟終端機，請先啟用環境，並設定 `base="output/demo/game_model5"`，路徑不含 `.json`。請換成自己實際看到的編號。全部保留時直接用初版即可。
 
 ```bash
 python highlights.py render --from-json "$base.json" --exclude-highlights 5 7 8
 ```
 
 預設產生 `${base}_reviewed.mp4` 和同名 JSON，也可以用 `--out` 自訂新檔名。重剪會讀取原片，沿用預測並從 1 重新編號。**第二輪請看 reviewed 影片，改用 reviewed JSON**。相鄰進球若共用畫面，刪掉一個編號後仍可能在另一球的前後看到同一動作。
+
+## 檔案用途
+
+**建議完整下載 repo，依用途準備額外檔案。** 只剪新影片可以略過訓練、評估和雲端設定。下載個別 Python 檔容易遺漏間接匯入的模組。
+
+| 檔案或目錄 | 什麼時候需要 |
+|---|---|
+| `.python-version`、`pyproject.toml`、`uv.lock` | 建立一致的 Python 環境，三個都保留 |
+| `highlights.py` | 本機剪輯入口，包含預測、重剪、人工標記及審片 |
+| `basketball/` | 核心程式。剪輯用到 `editing.py`、`video_io.py`、`json_io.py`，偵測與分類還會載入 `highlight_detection.py`、`shot_*.py` 與 `r2_*.py`。建議整個資料夾一起保留 |
+| `shot_detector.py`、根目錄 `best.pt` | YOLO 偵測。即使只執行 `highlights.py predict` 也需要 |
+| `review.html` | `review` 產生人工審片網頁的範本。直接看 `predict` 輸出的影片可略過 |
+| `train_even.py`、`training/`、`data/` | 重現訓練、實驗與標註。只剪新片時原片可放在專案外 |
+| `evaluate_highlights.py`、`tools/` | 前者計算評估指標，訓練也會匯入。後者含標註檢查、模型比較工具及 HTML 範本 |
+| `cloud_highlights.py`、`basketball/cloud_jobs.py`、`basketball/drive_auth.py`、`send_chatbot.py` | 選用的 Drive 和 Chat 流程。本機剪輯不需登入 Google |
+| `tests/`、`docs/`、`AGENTS.md`、`VALIDATION.txt` | 測試、操作文件、開發規範與歷史驗證紀錄，執行剪輯時不會讀取 |
+| `.gitignore` | Git 用來排除本機檔案。原片建議放在專案外，避免不小心提交 |
+
+### 換電腦要帶什麼
+
+- **重新建立**　用 Git 取得同一版本，再跑安裝步驟。`.venv/`、`__pycache__/`、`.ruff_cache/` 可在新電腦重建。
+- **另外備份**　保留自己的原片、標註、所選版本的分類權重、精華 MP4 和同名 JSON。`output/` 受 Git 忽略，裡面可能有唯一的權重、訓練進度或成品，清理前請逐項確認。
+- **搬移後重剪**　JSON 的 `source` 記錄原片路徑。若路徑改變，先複製一份 JSON，將副本中的 `source` 改成同一支原片在新電腦的完整路徑，再交給 `render --from-json`。
+- **留在個人電腦**　不要把 `.chat_settings.json`、`.cloud_highlights.json`、OAuth 憑證或 Webhook 放進交接包。雲端功能由使用者自行設定。
 
 ## 準備訓練資料
 
@@ -97,7 +197,7 @@ python highlights.py render --from-json "$base.json" --exclude-highlights 5 7 8
 | 合計 | | **169** | **35** | **36** | **240** |
 
 - G01～G04 讀取原片旁的 `影片檔名_made_ranges.json`。G02 還需 `data/20261207-2_confirmed_misses.json`。其餘負樣本由程式從遠離標註的訓練片段挑選，不必逐球標記所有沒進的球。
-- G05 讀取 `data/20261130/20261130-2.txt`，準備資料時會重寫對應的 `_made_ranges.json`。要修正 G05，先改 TXT。
+- G05 讀取 `data/20261130/20261130-2.txt`，準備資料時會在 `output/even_training/` 產生對應的 `_made_ranges.json`。要修正 G05，先改 TXT。
 - 可用 `python -m tools.review_ranges --game 1` 產生核對影片，再開 `output/range_review/index.html`。支援 G01～G04。每球多留前後各 2 秒，網頁匯出的修正清單需手動更新到標註。
 
 以下為 G01 的單筆格式範例。時間單位為秒，`source` 必須指向與預測相同的原片。
@@ -125,7 +225,7 @@ for game in 1 2 3 4 5; do
 done
 ```
 
-`--prepare 5` 只處理第 5 部，最後會讀取前四部的結果來匯出 `output/even_training/five_game_splits.csv`。請確認迴圈成功跑到 G05，再檢查 CSV 的 `split` 欄。遇到舊快取錯誤請看[排錯](#排錯)。
+`--prepare 5` 會將 TXT 轉出的標註存到 `output/even_training/20261130-2_made_ranges.json`，保留 `data/` 下的原有標註。這個指令只處理第 5 部，最後會讀取前四部的結果來匯出 `output/even_training/five_game_splits.csv`。請確認迴圈成功跑到 G05，再檢查 CSV 的 `split` 欄。遇到舊快取錯誤請看[排錯](#排錯)。
 
 | 影片 | 128 × 128 裁切方式 | RGB 快取位置 |
 |---|---|---|
@@ -238,7 +338,7 @@ python cloud_highlights.py upload output/20261214/*_model5_reviewed.mp4 --dir 20
 
 ### Google Chat 與舊版流程
 
-- 目前本機的 `send_chatbot.py` 直接使用正式群組 Webhook。執行前先確認收件群組和三個影片連結。現版沒有預覽開關，帶 `--preview` 仍可能真的送出。不要將含 Webhook 的檔案提交到 Git。
+- `python send_chatbot.py` 會直接發送至測試群組。請在專案根目錄的 `.chat_settings.json` 設定 `{"test_webhook_url": "測試群組的 Webhook 網址"}`，限制為本人可讀寫，勿提交。執行前確認群組及三個影片連結，程式沒有預覽模式。
 - `cloud_highlights.py --drive` 的收件、審片、Gmail 與 cron 操作見[舊版雲端流程](docs/drive-inbox.md)。它使用 `auto --method yolo`，與本頁的五部模型分開。
 - 舊版人工標記可用 `python highlights.py -h` 查看 `init`、`scan`、`review`、`label`、`dataset`。單獨查看 YOLO 軌跡偵測選項可用 `python shot_detector.py -h`。
 
@@ -246,10 +346,15 @@ python cloud_highlights.py upload output/20261214/*_model5_reviewed.mp4 --dir 20
 
 | 現象 | 處理方式 |
 |---|---|
+| `python` 找不到套件 | 回到含 `pyproject.toml` 的目錄，執行 `uv sync --locked --extra detection` 和 `source .venv/bin/activate`。 |
+| 缺少 `basketball.json_io` 等專案模組 | 確認下載同一版本的完整程式。如果只拿到部分檔案，請從該分支重新取得。 |
+| 找不到 `ffprobe` | 確認系統已安裝 FFmpeg，並執行 `ffprobe -version`。Python 套件附的 FFmpeg 執行檔無法代替 `ffprobe`。 |
+| `No such filter: drawtext` 或編號字型載入失敗 | 使用有 `drawtext` 的 FFmpeg。程式指定 `/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf`，macOS 若無法載入，可改在已安裝 `fonts-dejavu-core` 的 Ubuntu 或 WSL 剪輯。 |
+| `原片不存在` | 檢查 `src` 或 JSON 的 `source`。換電腦後參考[搬移說明](#換電腦要帶什麼)。 |
 | 找不到 `best.pt` | 在專案根目錄執行，確認 YOLO 與指定版本的分類權重都在正確位置。 |
 | `No stable hoop` 或籃框靠近邊界 | 檢查原片開頭是否看得到完整籃框。跟拍、移動機位和頻繁切換鏡頭不適合這條流程。 |
 | 影格率錯誤 | 用上方 `ffprobe` 檢查。程式嚴格比對 `60000/1001`，整數 60 fps 也會被拒絕。 |
-| 輸出已存在 | MP4 或同名 JSON 任一存在都會停止。改用新的 `--out`，保留原版供對照。 |
+| 輸出已存在 | MP4、同名 JSON 或五部模型的預覽檔任一存在都會停止。改用新的 `--out`，保留原版供對照。 |
 | VS Code 沒聲音 | 五部版開 `preview/` 下的 MP4。其他播放器或上傳請用上一層的 AAC 版。 |
 | `KeyError: 'frames'` | G05 舊版 `output/full_game5/crop.json` 缺少幀數。若資料已備妥可跳過準備。要重新解碼時，先將整個 `output/full_game5/` 移到備份位置，再跑 `python train_even.py --prepare 5`。 |
 | `Invalid decoded frame count` | 檢查是否使用原始五部影片。重新剪過或轉檔的版本可能與固定幀數不同。 |
@@ -260,4 +365,4 @@ python cloud_highlights.py upload output/20261214/*_model5_reviewed.mp4 --dir 20
 python -m unittest discover -s tests -v
 ```
 
-目前 `tests/test_chatbot.py` 仍依賴舊版 Chat 的 `SETTINGS` 和預覽功能，會有 3 項錯誤。單獨檢查影片流程可執行 `python -m unittest discover -s tests -p 'test_r2*.py'`。
+Chat 測試會模擬 HTTP 請求，不會送出訊息。單獨檢查影片流程可執行 `python -m unittest discover -s tests -p 'test_r2*.py'`。

@@ -1,19 +1,13 @@
 import unittest
-from unittest.mock import MagicMock
+from functools import partial
 
-from shot_detector import ShotDetector, validate_hoop, validate_crop, crop_around_hoop, center_regions
+from tests.detector_helpers import judge_point, make_detector
 
 
 class ShotDetectorTests(unittest.TestCase):
     def setUp(self):
-        # Exercise geometry without downloading YOLO or loading a GPU model.
-        self.detector = ShotDetector.__new__(ShotDetector)
-        self.detector.max_gap_frames = 4
-        self.detector.confirmation_frames = 15
-        self.detector.reset()
-
-    def point(self, x, y):
-        return self.detector._judge([x - 2, y - 2, x + 2, y + 2], [40, 100, 60, 120])
+        self.detector = make_detector()
+        self.point = partial(judge_point, self.detector)
 
     def test_downward_crossing_emits_once(self):
         self.assertFalse(self.point(50, 90))
@@ -63,16 +57,20 @@ class ShotDetectorTests(unittest.TestCase):
 
     def test_tracking_prefers_nearby_ball_over_confident_background(self):
         self.detector.previous = (50, 90)
-        far = [180, 180, 220, 220, .95, 0]
-        near = [48, 90, 52, 94, .4, 0]
-        self.assertEqual(self.detector._select_ball([far, near], [40, 100, 60, 120]), near)
+        far = [180, 180, 220, 220, 0.95, 0]
+        near = [48, 90, 52, 94, 0.4, 0]
+        self.assertEqual(
+            self.detector._select_ball([far, near], [40, 100, 60, 120]), near
+        )
         self.assertIsNone(self.detector._select_ball([far], [40, 100, 60, 120]))
 
     def test_slow_net_pass_within_configured_window(self):
         self.detector.confirmation_frames = 60
         self.point(50, 90)
         self.point(50, 110)
-        self.assertTrue(self.detector._judge([48, 128, 52, 132], [40, 100, 60, 120], frame_step=40))
+        self.assertTrue(
+            self.detector._judge([48, 128, 52, 132], [40, 100, 60, 120], frame_step=40)
+        )
 
     def test_stride_counts_source_frames_for_cooldown(self):
         self.detector.cooldown = 5
@@ -84,7 +82,9 @@ class ShotDetectorTests(unittest.TestCase):
     def test_stride_expires_old_crossing(self):
         self.point(50, 90)
         self.point(50, 110)
-        self.assertFalse(self.detector._judge([48, 128, 52, 132], [40, 100, 60, 120], frame_step=16))
+        self.assertFalse(
+            self.detector._judge([48, 128, 52, 132], [40, 100, 60, 120], frame_step=16)
+        )
 
     def test_short_ball_gap_keeps_observed_crossing(self):
         self.point(50, 90)
@@ -126,6 +126,7 @@ class ShotDetectorTests(unittest.TestCase):
         self.point(50, 110)
         self.detector._judge(None, [40, 100, 60, 120])
         self.assertFalse(self.point(50, 200))
+
 
 if __name__ == "__main__":
     unittest.main()

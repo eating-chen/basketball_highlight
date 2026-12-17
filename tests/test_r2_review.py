@@ -1,38 +1,132 @@
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import highlights
-from basketball.r2_render import manifest, plan, export
+from basketball.r2_render import export, manifest, plan
 
 
 class ReviewTest(unittest.TestCase):
     def setUp(self):
-        self.scan=dict(frames=3000,source=__file__,weights={'4':'a','5':'b'},
-                       roi=[128,128,888,412],gate=8,threshold=.5,candidates=[
-            {'frame':600,'time':10.01,'models':'45','4':.7,'5':.8},
-            {'frame':720,'time':12.012,'models':'5','4':.1,'5':.9},
-            {'frame':1800,'time':30.03,'models':'45','4':.99,'5':.95}])
+        self.scan = dict(
+            frames=3000,
+            source=__file__,
+            weights={"4": "a", "5": "b"},
+            roi=[128, 128, 888, 412],
+            gate=8,
+            threshold=0.5,
+            candidates=[
+                {"frame": 600, "time": 10.01, "models": "45", "4": 0.7, "5": 0.8},
+                {"frame": 720, "time": 12.012, "models": "5", "4": 0.1, "5": 0.9},
+                {"frame": 1800, "time": 30.03, "models": "45", "4": 0.99, "5": 0.95},
+            ],
+        )
 
     def test_shared_clip_can_drop_one_prediction(self):
-        self.assertEqual(len(plan(self.scan,'5')[0]),2)
-        project=manifest(self.scan,'5',1)
+        self.assertEqual(len(plan(self.scan, "5")[0]), 2)
+        project = manifest(self.scan, "5", 1)
         highlights.validate(project)
         with tempfile.TemporaryDirectory() as tmp:
-            out=Path(tmp)/'game.mp4'
-            with patch('basketball.r2_render.render',return_value='parts/mock.mov'), patch('basketball.r2_render.run',side_effect=lambda args:Path(args[-1]).touch()):
-                export(project,project['events'],out)
-                doc=json.loads(out.with_suffix('.json').read_text())
-                self.assertEqual([e['highlight_number'] for e in doc['events']],[1,2,3])
-                self.assertAlmostEqual(doc['events'][0]['display_end'],doc['events'][1]['display_start'])
-                with patch('sys.argv',['highlights.py','render','--from-json',str(out.with_suffix('.json')),'--exclude-highlights','2']):
+            out = Path(tmp) / "game.mp4"
+            with (
+                patch("basketball.r2_render.render", return_value="parts/mock.mov"),
+                patch(
+                    "basketball.r2_render.run",
+                    side_effect=lambda args: Path(args[-1]).touch(),
+                ),
+            ):
+                export(project, project["events"], out)
+                doc = json.loads(out.with_suffix(".json").read_text())
+                self.assertEqual(
+                    [e["highlight_number"] for e in doc["events"]], [1, 2, 3]
+                )
+                self.assertAlmostEqual(
+                    doc["events"][0]["display_end"], doc["events"][1]["display_start"]
+                )
+                with patch(
+                    "sys.argv",
+                    [
+                        "highlights.py",
+                        "render",
+                        "--from-json",
+                        str(out.with_suffix(".json")),
+                        "--exclude-highlights",
+                        "2",
+                    ],
+                ):
                     highlights.main()
-                updated=json.loads((Path(tmp)/'game_reviewed.json').read_text())
-                self.assertEqual([(e['frame'],e['highlight_title']) for e in updated['events']],[(600,'highlight/1'),(1800,'highlight/2')])
-                self.assertEqual(json.loads(out.with_suffix('.json').read_text()),doc)
+                updated = json.loads((Path(tmp) / "game_reviewed.json").read_text())
+                self.assertEqual(
+                    [(e["frame"], e["highlight_title"]) for e in updated["events"]],
+                    [(600, "highlight/1"), (1800, "highlight/2")],
+                )
+                self.assertEqual(json.loads(out.with_suffix(".json").read_text()), doc)
+
+    def test_preview_collision_stops_before_inference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "game.mp4"
+            source = out.parent / "preview" / out.name
+            source.parent.mkdir()
+            source.write_bytes(b"original")
+            argv = ["highlights.py", "predict", str(source), "--out", str(out)]
+            with patch("sys.argv", argv), patch("basketball.r2_pipeline.crop") as crop:
+                with self.assertRaises(SystemExit):
+                    highlights.main()
+                crop.assert_not_called()
+            self.assertEqual(source.read_bytes(), b"original")
+            self.assertFalse(out.exists())
+
+    def test_clip_rejects_source_alias(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "game.mp4"
+            source.touch()
+            alias = source.with_name("alias.mp4")
+            alias.hardlink_to(source)
+            with patch("basketball.editing.run") as run:
+                with self.assertRaises(ValueError):
+                    highlights.clip({"source": str(source)}, 0, 2, alias, None)
+                run.assert_not_called()
+
+    def test_render_uses_original_filter_and_reuses_matching_parts(self):
+        from basketball.r2_render import render
+
+        event = dict(frame=300, number=1, first=0, stop=210)
+        clip = dict(events=[event], start=0, end=210)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch(
+                "basketball.r2_render.run",
+                side_effect=lambda args: Path(args[-1]).touch(),
+            ) as run,
+        ):
+            render(__file__, Path(tmp), clip)
+            render(__file__, Path(tmp), clip)
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertTrue(
+                args[args.index("-vf") + 1].startswith(
+                    "fps=30000/1001,trim=end_frame=210,"
+                )
+            )
+            render(__file__, Path(tmp), dict(clip, end=212))
+            self.assertEqual(run.call_count, 2)
+
+    def test_fractional_rate_and_odd_frame_limit(self):
+        self.scan["frames"] = 1803
+        clips, count = plan(self.scan, "5")
+        self.assertEqual(clips[-1]["end"], 901)
+        self.assertEqual(clips[0]["start"], 150)
+        self.assertAlmostEqual(
+            clips[1]["offset"], (clips[0]["end"] - 150) * 1001 / 30000
+        )
+        self.assertEqual(count, sum(c["end"] - c["start"] for c in clips))
 
     def test_disagreement_is_its_own_list(self):
-        self.assertEqual([e['frame'] for e in manifest(self.scan,'diff')['events']],[720])
-        self.assertEqual([e['frame'] for e in manifest(self.scan,'4')['events']],[600,1800])
+        self.assertEqual(
+            [e["frame"] for e in manifest(self.scan, "diff")["events"]], [720]
+        )
+        self.assertEqual(
+            [e["frame"] for e in manifest(self.scan, "4")["events"]], [600, 1800]
+        )
