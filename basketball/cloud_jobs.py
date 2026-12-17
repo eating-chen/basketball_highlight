@@ -1,14 +1,15 @@
 """Poll the Google Drive inbox and process approved jobs."""
-from collections import Counter
-from email.message import EmailMessage
+
 import fcntl
 import hashlib
 import json
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
+from email.message import EmailMessage
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,22 +21,26 @@ def rclone(*args, capture=False, capture_errors=False):
     binary = local if local.is_file() else shutil.which("rclone")
     if not binary:
         raise ValueError("找不到 rclone，請執行 sudo apt install rclone")
-    return subprocess.run([str(binary), *map(str, args)], check=True, text=True,
-                          stdout=subprocess.PIPE if capture else None,
-                          stderr=subprocess.PIPE if capture_errors else None).stdout
+    return subprocess.run(
+        [str(binary), *map(str, args)],
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture_errors else None,
+    ).stdout
 
 
-def remote_files(folder):
+def remote_files(folder: str) -> list[dict]:
     return json.loads(rclone("lsjson", "--files-only", folder, capture=True))
 
 
-def drive_link(path, folder=False):
+def drive_link(path: str, folder: bool = False) -> str:
     entry = json.loads(rclone("lsjson", "--stat", path, capture=True))
     link_type = "drive/folders" if folder else "file/d"
     return f"https://drive.google.com/{link_type}/{entry['ID']}"
 
 
-def notify(email, subject, body):
+def notify(email: str | None, subject: str, body: str) -> None:
     print(f"{subject}\n{body}", flush=True)
     if email:
         message = EmailMessage()
@@ -51,14 +56,25 @@ def render_to(output, *args):
         return
     with TemporaryDirectory(dir=output.parent) as folder:
         temporary = Path(folder) / output.name
-        subprocess.run([sys.executable, ROOT / "highlights.py", *map(str, args), "--out", temporary],
-                       cwd=ROOT, check=True)
+        subprocess.run(
+            [
+                sys.executable,
+                ROOT / "highlights.py",
+                *map(str, args),
+                "--out",
+                temporary,
+            ],
+            cwd=ROOT,
+            check=True,
+        )
         temporary.with_suffix(".json").replace(manifest)
         temporary.replace(output)
 
 
-def review_numbers(folder):
-    approvals = [entry for entry in remote_files(folder) if entry["Name"] == "exclude.txt"]
+def review_numbers(folder: str) -> list[int] | None:
+    approvals = [
+        entry for entry in remote_files(folder) if entry["Name"] == "exclude.txt"
+    ]
     if not approvals:
         return None
     if len(approvals) != 1 or not 0 < approvals[0]["Size"] <= 4096:
@@ -91,15 +107,30 @@ def process_video(args, entry):
         rclone("copyto", f"{args.drive}/incoming/{name}", temporary)
         temporary.replace(source)
     try:
-        render_to(draft, "auto", source, "--method", "yolo", "--device", "cpu", "--max-gap", "0.3")
+        render_to(
+            draft,
+            "auto",
+            source,
+            "--method",
+            "yolo",
+            "--device",
+            "cpu",
+            "--max-gap",
+            "0.3",
+        )
     except subprocess.CalledProcessError as error:
-        (job / "scan_failed").write_text(f"初版剪輯結束碼 {error.returncode}，請檢查執行紀錄。\n")
+        (job / "scan_failed").write_text(
+            f"初版剪輯結束碼 {error.returncode}，請檢查執行紀錄。\n"
+        )
         raise
     if not (job / "review_sent").exists():
         rclone("copyto", draft, f"{review}/draft.mp4")
-        notify(args.email, f"籃球精華待確認：{name}",
-               f"審片資料夾：{drive_link(review, folder=True)}\n"
-               "看完 draft.mp4 後，上傳 exclude.txt。寫下要刪除的編號，例如 5 7 9。全部保留請寫 keep。")
+        notify(
+            args.email,
+            f"籃球精華待確認：{name}",
+            f"審片資料夾：{drive_link(review, folder=True)}\n"
+            "看完 draft.mp4 後，上傳 exclude.txt。寫下要刪除的編號，例如 5 7 9。全部保留請寫 keep。",
+        )
         (job / "review_sent").touch()
     numbers = review_numbers(review)
     if numbers is None:
@@ -108,7 +139,14 @@ def process_video(args, entry):
     if numbers:
         key = hashlib.sha256(str(numbers).encode()).hexdigest()[:16]
         final = job / f"reviewed-{key}.mp4"
-        render_to(final, "render", "--from-json", draft.with_suffix(".json"), "--exclude-highlights", *numbers)
+        render_to(
+            final,
+            "render",
+            "--from-json",
+            draft.with_suffix(".json"),
+            "--exclude-highlights",
+            *numbers,
+        )
     destination = f"{args.drive}/final/{job_id}/highlights.mp4"
     rclone("copyto", final, destination)
     notify(args.email, f"籃球精華終版完成：{name}", drive_link(destination))
@@ -128,14 +166,23 @@ def poll(args):
             return 0
         incoming = f"{args.drive}/incoming"
         rclone("mkdir", incoming)
-        videos = [entry for entry in remote_files(incoming) if Path(entry["Name"]).suffix.lower() in VIDEO_TYPES]
+        videos = [
+            entry
+            for entry in remote_files(incoming)
+            if Path(entry["Name"]).suffix.lower() in VIDEO_TYPES
+        ]
         names = Counter(entry["Name"] for entry in videos)
         for entry in videos:
             try:
                 if names[entry["Name"]] > 1:
                     raise ValueError("incoming 有同名影片，請將兩支影片取不同檔名")
                 process_video(args, entry)
-            except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
+            except (
+                KeyError,
+                OSError,
+                ValueError,
+                subprocess.CalledProcessError,
+            ) as error:
                 print(f"{entry['Name']}：{error}", file=sys.stderr)
                 failed = True
     return int(failed)

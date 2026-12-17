@@ -1,0 +1,477 @@
+{
+  "source": "/Users/lucas.chen/Downloads/DJI_20261207204049_0005_D-002.MP4",
+  "session_id": "DJI_20261207204049_0005_D-002",
+  "rim_crop": [
+    140,
+    140,
+    920,
+    390
+  ],
+  "highlight_crop": [
+    1280,
+    720,
+    360,
+    200
+  ],
+  "events": [
+    {
+      "id": "candidate_5125",
+      "time": 5.125,
+      "start": 0,
+      "end": 10,
+      "label": "candidate",
+      "motion_score": 5.1,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_10625",
+      "time": 10.625,
+      "start": 2.625,
+      "end": 12.625,
+      "label": "candidate",
+      "motion_score": 3.436,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_15000",
+      "time": 15.0,
+      "start": 7.0,
+      "end": 17.0,
+      "label": "candidate",
+      "motion_score": 3.304,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_40375",
+      "time": 40.375,
+      "start": 32.375,
+      "end": 42.375,
+      "label": "candidate",
+      "motion_score": 1.421,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_48000",
+      "time": 48.0,
+      "start": 40.0,
+      "end": 50.0,
+      "label": "candidate",
+      "motion_score": 2.184,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_92875",
+      "time": 92.875,
+      "start": 84.875,
+      "end": 94.875,
+      "label": "candidate",
+      "motion_score": 4.18,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_106250",
+      "time": 106.25,
+      "start": 98.25,
+      "end": 108.25,
+      "label": "candidate",
+      "motion_score": 2.172,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_117625",
+      "time": 117.625,
+      "start": 109.625,
+      "end": 119.625,
+      "label": "candidate",
+      "motion_score": 2.206,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_128125",
+      "time": 128.125,
+      "start": 120.125,
+      "end": 130.125,
+      "label": "candidate",
+      "motion_score": 5.974,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_136750",
+      "time": 136.75,
+      "start": 128.75,
+      "end": 138.75,
+      "label": "candidate",
+      "motion_score": 4.139,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_140750",
+      "time": 140.75,
+      "start": 132.75,
+      "end": 142.75,
+      "label": "candidate",
+      "motion_score": 1.866,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_146750",
+      "time": 146.75,
+      "start": 138.75,
+      "end": 148.75,
+      "label": "candidate",
+      "motion_score": 3.231,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_151125",
+      "time": 151.125,
+      "start": 143.125,
+      "end": 153.125,
+      "label": "candidate",
+      "motion_score": 2.959,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_164875",
+      "time": 164.875,
+      "start": 156.875,
+      "end": 166.875,
+      "label": "candidate",
+      "motion_score": 3.061,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_170875",
+      "time": 170.875,
+      "start": 162.875,
+      "end": 172.875,
+      "label": "candidate",
+      "motion_score": 1.943,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_183125",
+      "time": 183.125,
+      "start": 175.125,
+      "end": 185.125,
+      "label": "candidate",
+      "motion_score": 3.075,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_189500",
+      "time": 189.5,
+      "start": 181.5,
+      "end": 191.5,
+      "label": "candidate",
+      "motion_score": 1.472,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_195625",
+      "time": 195.625,
+      "start": 187.625,
+      "end": 197.625,
+      "label": "candidate",
+      "motion_score": 2.305,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_205500",
+      "time": 205.5,
+      "start": 197.5,
+      "end": 207.5,
+      "label": "candidate",
+      "motion_score": 2.075,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_215500",
+      "time": 215.5,
+      "start": 207.5,
+      "end": 217.5,
+      "label": "candidate",
+      "motion_score": 4.507,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_234125",
+      "time": 234.125,
+      "start": 226.125,
+      "end": 236.125,
+      "label": "candidate",
+      "motion_score": 1.57,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_238250",
+      "time": 238.25,
+      "start": 230.25,
+      "end": 240.25,
+      "label": "candidate",
+      "motion_score": 2.483,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_243000",
+      "time": 243.0,
+      "start": 235.0,
+      "end": 245.0,
+      "label": "candidate",
+      "motion_score": 2.445,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_248750",
+      "time": 248.75,
+      "start": 240.75,
+      "end": 250.75,
+      "label": "candidate",
+      "motion_score": 1.372,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_261875",
+      "time": 261.875,
+      "start": 253.875,
+      "end": 263.875,
+      "label": "candidate",
+      "motion_score": 1.803,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_266875",
+      "time": 266.875,
+      "start": 258.875,
+      "end": 268.875,
+      "label": "candidate",
+      "motion_score": 3.393,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_283750",
+      "time": 283.75,
+      "start": 275.75,
+      "end": 285.75,
+      "label": "candidate",
+      "motion_score": 1.999,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_299125",
+      "time": 299.125,
+      "start": 291.125,
+      "end": 301.125,
+      "label": "candidate",
+      "motion_score": 2.912,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_303250",
+      "time": 303.25,
+      "start": 295.25,
+      "end": 305.25,
+      "label": "candidate",
+      "motion_score": 1.46,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_322375",
+      "time": 322.375,
+      "start": 314.375,
+      "end": 324.375,
+      "label": "candidate",
+      "motion_score": 1.757,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_340000",
+      "time": 340.0,
+      "start": 332.0,
+      "end": 342.0,
+      "label": "candidate",
+      "motion_score": 2.235,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_351625",
+      "time": 351.625,
+      "start": 343.625,
+      "end": 353.625,
+      "label": "candidate",
+      "motion_score": 1.935,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_355625",
+      "time": 355.625,
+      "start": 347.625,
+      "end": 357.625,
+      "label": "candidate",
+      "motion_score": 3.122,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_371375",
+      "time": 371.375,
+      "start": 363.375,
+      "end": 373.375,
+      "label": "candidate",
+      "motion_score": 1.587,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_393375",
+      "time": 393.375,
+      "start": 385.375,
+      "end": 395.375,
+      "label": "candidate",
+      "motion_score": 3.679,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_397875",
+      "time": 397.875,
+      "start": 389.875,
+      "end": 399.875,
+      "label": "candidate",
+      "motion_score": 1.804,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_416750",
+      "time": 416.75,
+      "start": 408.75,
+      "end": 418.75,
+      "label": "candidate",
+      "motion_score": 1.527,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_432500",
+      "time": 432.5,
+      "start": 424.5,
+      "end": 434.5,
+      "label": "candidate",
+      "motion_score": 1.652,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_438250",
+      "time": 438.25,
+      "start": 430.25,
+      "end": 440.25,
+      "label": "candidate",
+      "motion_score": 5.357,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_453000",
+      "time": 453.0,
+      "start": 445.0,
+      "end": 455.0,
+      "label": "candidate",
+      "motion_score": 2.184,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_458750",
+      "time": 458.75,
+      "start": 450.75,
+      "end": 460.75,
+      "label": "candidate",
+      "motion_score": 4.289,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_472500",
+      "time": 472.5,
+      "start": 464.5,
+      "end": 474.5,
+      "label": "candidate",
+      "motion_score": 1.854,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_483500",
+      "time": 483.5,
+      "start": 475.5,
+      "end": 485.5,
+      "label": "candidate",
+      "motion_score": 1.768,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_503250",
+      "time": 503.25,
+      "start": 495.25,
+      "end": 505.25,
+      "label": "candidate",
+      "motion_score": 1.3,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_514250",
+      "time": 514.25,
+      "start": 506.25,
+      "end": 516.25,
+      "label": "candidate",
+      "motion_score": 1.591,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_527625",
+      "time": 527.625,
+      "start": 519.625,
+      "end": 529.625,
+      "label": "candidate",
+      "motion_score": 1.841,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_545875",
+      "time": 545.875,
+      "start": 537.875,
+      "end": 547.875,
+      "label": "candidate",
+      "motion_score": 1.58,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_560250",
+      "time": 560.25,
+      "start": 552.25,
+      "end": 562.25,
+      "label": "candidate",
+      "motion_score": 2.3,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_568750",
+      "time": 568.75,
+      "start": 560.75,
+      "end": 570.75,
+      "label": "candidate",
+      "motion_score": 4.191,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_581500",
+      "time": 581.5,
+      "start": 573.5,
+      "end": 583.5,
+      "label": "candidate",
+      "motion_score": 2.381,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    },
+    {
+      "id": "candidate_597000",
+      "time": 597.0,
+      "start": 589.0,
+      "end": 599.0,
+      "label": "candidate",
+      "motion_score": 2.175,
+      "note": "動作候選，尚未確認；時間可手動修正"
+    }
+  ]
+}

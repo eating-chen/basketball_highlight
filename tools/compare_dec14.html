@@ -26,7 +26,7 @@ function choose(g,m){
    button(tabs,t+' · '+n,()=>choose(g,k),k===mode).disabled=!g.reels[k];
  $('#totals').textContent='共同判進 '+c[45]+' 次　｜　僅四部模型 '+c[4]+' 次　｜　僅五部模型 '+c[5]+' 次';
  const reel=g.reels[mode];v.src=reel.file;$('#mp4').href=reel.file;$('#json').href=reel.file.replace('.mp4','.json');
- seq=reel.clips.flatMap(s=>s.events.map(e=>({...e,pos:s.offset+e.time-s.start*1001/30000,start:s.offset})));
+ seq=reel.clips.flatMap(s=>s.events.map(e=>({...e,pos:s.offset+e.time-s.start/g.output_fps,start:s.offset})));
  side.replaceChildren();seq.forEach((e,i)=>{
  const b=button(side,'',()=>{v.currentTime=Math.max(e.start,e.pos-5,i&&e.start===seq[i-1].start?(e.pos+seq[i-1].pos)/2+.02:0);v.play()});
  b.innerHTML='<b>#'+(i+1)+'　'+stamp(e.time)+'</b><em class="m'+e.models+'">'+name[e.models]+'</em><span></span>';
