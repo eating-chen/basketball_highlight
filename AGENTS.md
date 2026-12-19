@@ -19,6 +19,8 @@ A basketball highlight detection and video editing system for half-court basketb
 - Follow KISS, DRY, and YAGNI. Reuse existing utilities and avoid unnecessary complexity.
 - Apply SOLID principles where appropriate, favoring single responsibility and composition over inheritance.
 - Follow the existing architecture and avoid unrelated refactoring.
+- Reuse existing files, directories, and entry points, including for training experiments and debugging.
+- Do not create extra files or directories, including generated artifacts, unless the user explicitly requests them or approves them in advance. If a new file or directory is necessary, explain why and give its proposed path before asking for approval.
 
 ## Testing
 
@@ -39,7 +41,7 @@ A basketball highlight detection and video editing system for half-court basketb
 - Keep training, inference, detection, and video processing logic separate.
 - Preserve existing CLI behavior unless explicitly requested.
 - Preserve source frame rates and audio/video synchronization. Do not assume exactly 60 FPS.
-- Store generated artifacts under `output/`.
+- Follow Cookiecutter Data Science conventions. Keep original inputs in `data/raw/`, caches in `data/interim/`, training data in `data/processed/`, weights and checkpoints in `models/`, and generated reviews and results in `reports/`.
 - Keep YOLO and classifier weights separate.
 - Preserve training and evaluation reproducibility.
 - Document changes to CLI usage, configuration, and inference parameters.

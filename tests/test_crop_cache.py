@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from basketball.r2_pipeline import crop
+from basketball.modeling.predict import crop
 
 
 class CropCacheTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class CropCacheTests(unittest.TestCase):
         )
         self.enterContext(
             patch(
-                "basketball.r2_pipeline.detect_hoop",
+                "basketball.modeling.predict.detect_hoop",
                 return_value=([200, 200, 230, 245], None),
             )
         )
@@ -76,7 +76,7 @@ class CropCacheTests(unittest.TestCase):
     def test_changed_source_rejected_before_model_load(self):
         from importlib.util import find_spec
 
-        from basketball.r2_pipeline import predict
+        from basketball.modeling.predict import predict
 
         if find_spec("torchvision") is None:
             self.skipTest("requires detection extra")

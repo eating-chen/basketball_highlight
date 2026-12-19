@@ -1,4 +1,4 @@
-"""Render both models and disagreement-only reels, sharing identical clips."""
+"""Render numbered highlights and merge overlapping clips."""
 
 import hashlib
 import math
@@ -6,7 +6,8 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from basketball.r2_common import FPS, SOURCE_RATE
+from basketball.config import CLASSIFIERS
+from basketball.features import FPS, SOURCE_RATE
 from basketball.video_io import check_outputs, preview_path, run_ffmpeg
 
 # Existing review manifests and players use half-rate frame indices.
@@ -24,10 +25,14 @@ def stamp(t: float) -> str:
 
 
 def _selected_events(scan: dict, mode: str) -> Iterator[dict]:
+    if mode not in CLASSIFIERS:
+        raise ValueError(f"Unknown classifier: {mode}")
     for event in scan["candidates"]:
         models = event["models"]
-        selected = len(models) == 1 if mode == "diff" else mode in models
-        if selected:
+        if isinstance(models, str):
+            # Older reviewed cuts stored one digit per selected classifier.
+            models = list(models) if models.isdecimal() else [models]
+        if mode in models:
             yield event
 
 
@@ -188,7 +193,7 @@ def export(
 
     if not events:
         raise ValueError("沒有可剪輯的進球預測")
-    check_outputs(out, preview=project["mode"] == "5")
+    check_outputs(out, preview=True)
     candidates = sorted(events, key=lambda e: e["time"])
     scan = dict(frames=project["frames"], candidates=candidates)
     clips, frames = plan(scan, project["mode"])
@@ -220,6 +225,5 @@ def export(
         doc.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         mp4.replace(out)
         doc.replace(out.with_suffix(".json"))
-    if project["mode"] == "5":
-        vscode_preview(out, preview_path(out))
+    vscode_preview(out, preview_path(out))
     print("Numbered:", out, len(numbered), flush=True)

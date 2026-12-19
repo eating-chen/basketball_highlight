@@ -211,7 +211,7 @@ def main():
     )
     parser.add_argument("--drive", required=True, help="例如 gdrive:籃球精華")
     parser.add_argument("--email", help="自己的收件 Gmail。省略時將審片連結印在終端機")
-    parser.add_argument("--work-dir", type=Path, default=ROOT / "output/cloud_jobs")
+    parser.add_argument("--work-dir", type=Path, default=ROOT / "reports/cloud_jobs")
     args = parser.parse_args()
     if ":" not in args.drive or args.drive.rstrip("/").endswith(":"):
         parser.error("--drive 請指定 Drive 目錄，例如 gdrive:籃球精華")

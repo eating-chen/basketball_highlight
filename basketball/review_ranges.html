@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>逐球審片｜進球與時間核對</title>
+<style>
+body{margin:0 auto;padding:20px;max-width:1200px;background:#101c27;color:#e9f1f8;font:16px/1.6 system-ui}
+
+h1{font-size:24px;margin:0}
+p{margin:8px 0}
+button,a,input,select{background:#243949;color:inherit;border:1px solid #4a6476;border-radius:7px;padding:6px 11px;font:inherit;cursor:pointer}
+button:hover,button.active{background:#49e2b2;color:#102339}
+nav,footer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+video{display:block;width:100%;max-height:58vh;background:#091017}
+strong{color:#49e2b2}
+#list{display:flex;flex-wrap:wrap;gap:5px;max-height:160px;overflow:auto;margin-top:10px}
+#list button{font-variant-numeric:tabular-nums}
+button.marked{border:2px solid #ffb54b}
+input{width:145px;cursor:text}
+small{color:#bcd0dc}
+
+</style>
+<h1>逐球審片</h1>
+<p>看右邊的放大畫面。球穿過籃框時，若上方顯示 <strong>IN RANGE</strong> 就在原區間內。灰色 CONTEXT 是前後各補的 2 秒。</p>
+<nav id="tabs"></nav>
+<video controls playsinline id="player" preload="metadata"></video>
+<nav>
+<button id="prev">上一球</button>
+<button id="again">重播本球</button>
+<button id="next">下一球</button>
+<select id="rate" aria-label="速度">
+<option value=".25">0.25 倍速</option>
+<option value=".5">0.5 倍速</option>
+<option value="1" selected>正常速度</option>
+<option value="2">2 倍速</option></select><label><input type="checkbox" style="width:auto" id="loop">循環本球</label><strong id="where"></strong></nav>
+<footer><label>這球有進嗎？
+<select id="verdict"><option value="">待確認</option><option>有進</option><option>沒進</option><option>看不清楚</option></select></label>
+<label>修正原片時間 <input id="edit" placeholder="例如 02:10-02:13"></label>
+<button id="save">記下時間</button>
+<button id="export">下載審片清單</button><span id="status" aria-live="polite"></span></footer>
+<small>選擇結果時會暫停並記下判斷。時間有誤才需要填寫修正欄。橘框表示有紀錄，關頁前請下載清單。審片不會改寫訓練標註。</small>
+<div id="list"></div>
+<script>
+const games = __DATA__;
+const $ = id => document.getElementById(id);
+const video = $('player');
+const changes = {};
+const verdicts = {};
+let game, index;
+
+function key(position = index) {
+  return game + ' #' + games[game][position].id;
+}
+
+function update() {
+  $('where').textContent = key() + '　' + games[game][index].range;
+  $('edit').value = changes[key()] || '';
+  $('verdict').value = verdicts[key()] || '';
+  $('status').textContent = '已判斷 ' + Object.keys(verdicts).length + ' 球，修正時間 ' + Object.keys(changes).length + ' 球';
+  Array.from($('list').children).forEach((button, i) => {
+    button.classList.toggle('active', i === index);
+    button.classList.toggle('marked', !!changes[key(i)] || !!verdicts[key(i)]);
+  });
+}
+
+function jump(position) {
+  index = Math.max(0, Math.min(games[game].length - 1, position));
+  video.currentTime = games[game][index].offset;
+  update();
+  video.play().catch(() => {});
+}
+
+function show(id) {
+  video.pause();
+  game = id;
+  index = 0;
+  video.src = id + '.mp4';
+  video.playbackRate = Number($('rate').value);
+  $('list').replaceChildren();
+  games[id].forEach((row, i) => {
+    const button = document.createElement('button');
+    button.textContent = '#' + row.id;
+    button.onclick = () => jump(i);
+    $('list').append(button);
+  });
+  for (const button of $('tabs').children) {
+    button.classList.toggle('active', button.dataset.g === id);
+  }
+  update();
+}
+
+const ids = Object.keys(games).filter(id => games[id].length);
+for (const id of ids) {
+  const button = document.createElement('button');
+  button.textContent = '第 ' + Number(id.slice(1)) + ' 部　' + games[id].length + ' 球';
+  button.dataset.g = id;
+  button.onclick = () => show(id);
+  $('tabs').append(button);
+}
+
+$('prev').onclick = () => jump(index - 1);
+$('next').onclick = () => jump(index + 1);
+$('again').onclick = () => jump(index);
+$('rate').onchange = () => video.playbackRate = Number($('rate').value);
+video.ontimeupdate = () => {
+  const rows = games[game];
+  if (!rows) return;
+  const current = rows[index];
+  const time = video.currentTime;
+  if ($('loop').checked && !video.seeking && time >= current.offset + current.duration - .03) {
+    jump(index);
+    return;
+  }
+  const position = rows.findLastIndex(row => row.offset <= time);
+  if (position >= 0 && position !== index) {
+    index = position;
+    update();
+  }
+};
+
+$('edit').onfocus = () => video.pause();
+$('verdict').onfocus = () => video.pause();
+$('verdict').onchange = () => {
+  video.pause();
+  if ($('verdict').value) verdicts[key()] = $('verdict').value;
+  else delete verdicts[key()];
+  update();
+};
+$('save').onclick = () => {
+  video.pause();
+  const value = $('edit').value.trim().replace('–', '-');
+  const format = /^\d\d:[0-5]\d-\d\d:[0-5]\d$/;
+  if (value && (!format.test(value) || value.slice(0,5) >= value.slice(-5))) {
+    $('status').textContent = '請填寫 MM:SS-MM:SS';
+    return;
+  }
+  if (value) changes[key()] = value;
+  else delete changes[key()];
+  update();
+};
+
+$('export').onclick = () => {
+  const lines = ['場次\t球號\t原片時間\t判斷\t修正時間'];
+  for (const id of ids) {
+    for (const row of games[id]) {
+      const k = id + ' #' + row.id;
+      lines.push([id, row.id, row.range, verdicts[k] || '待確認', changes[k] || ''].join('\t'));
+    }
+  }
+  const link = document.createElement('a');
+  link.download = 'shot-review.tsv';
+  link.href = URL.createObjectURL(new Blob(['\uFEFF', lines.join('\n')], {type:'text/tab-separated-values;charset=utf-8'}));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+};
+
+if (ids.length) show(ids[0]);
+else $('save').disabled = true;
+</script>
+</html>

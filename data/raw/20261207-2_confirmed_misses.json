@@ -1,0 +1,49 @@
+{
+  "source": "data/raw/20261207-2.MP4",
+  "predictions": "output/highlights-2_finetune_v2.json",
+  "confirmed_by": "user",
+  "events": [
+    {
+      "id": "candidate_01",
+      "time": 15.1151,
+      "label": "miss",
+      "review_start": 13.1151,
+      "review_end": 17.115099999999998
+    },
+    {
+      "id": "candidate_02",
+      "time": 40.657283,
+      "label": "miss",
+      "review_start": 38.65728333333333,
+      "review_end": 42.65728333333333
+    },
+    {
+      "id": "candidate_03",
+      "time": 48.4484,
+      "label": "miss",
+      "review_start": 46.4484,
+      "review_end": 50.4484
+    },
+    {
+      "id": "candidate_10",
+      "time": 298.731767,
+      "label": "miss",
+      "review_start": 296.73176666666666,
+      "review_end": 300.73176666666666
+    },
+    {
+      "id": "candidate_11",
+      "time": 391.808083,
+      "label": "miss",
+      "review_start": 389.80808333333334,
+      "review_end": 393.80808333333334
+    },
+    {
+      "id": "candidate_13",
+      "time": 605.488217,
+      "label": "miss",
+      "review_start": 603.4882166666666,
+      "review_end": 607.4882166666666
+    }
+  ]
+}

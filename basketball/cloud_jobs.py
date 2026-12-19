@@ -102,28 +102,26 @@ def process_video(args, entry):
     source = job / ("source" + Path(name).suffix.lower())
     review = f"{args.drive}/review/{job_id}"
     draft = job / "draft.mp4"
+    review_sent = job / "review_sent"
+    # Exclusions refer to the exact numbering of the draft already sent.
+    if review_sent.exists() and not (
+        draft.is_file() and draft.with_suffix(".json").is_file()
+    ):
+        raise ValueError(
+            f"請還原 {job} 中送審時的 draft.mp4 和 draft.json，避免編號錯置"
+        )
     if not source.exists():
         temporary = source.with_suffix(source.suffix + ".download")
         rclone("copyto", f"{args.drive}/incoming/{name}", temporary)
         temporary.replace(source)
-    try:
-        render_to(
-            draft,
-            "auto",
-            source,
-            "--method",
-            "yolo",
-            "--device",
-            "cpu",
-            "--max-gap",
-            "0.3",
-        )
-    except subprocess.CalledProcessError as error:
-        (job / "scan_failed").write_text(
-            f"初版剪輯結束碼 {error.returncode}，請檢查執行紀錄。\n"
-        )
-        raise
-    if not (job / "review_sent").exists():
+    if not review_sent.exists():
+        try:
+            render_to(draft, "predict", source, "--model", "5")
+        except subprocess.CalledProcessError as error:
+            (job / "scan_failed").write_text(
+                f"初版剪輯結束碼 {error.returncode}，請檢查執行紀錄。\n"
+            )
+            raise
         rclone("copyto", draft, f"{review}/draft.mp4")
         notify(
             args.email,
@@ -131,7 +129,7 @@ def process_video(args, entry):
             f"審片資料夾：{drive_link(review, folder=True)}\n"
             "看完 draft.mp4 後，上傳 exclude.txt。寫下要刪除的編號，例如 5 7 9。全部保留請寫 keep。",
         )
-        (job / "review_sent").touch()
+        review_sent.touch()
     numbers = review_numbers(review)
     if numbers is None:
         return

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from argparse import Namespace
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from basketball import cloud_jobs as jobs
 
@@ -26,14 +26,52 @@ class CloudJobTests(unittest.TestCase):
         self.review.side_effect = [None, [3, 5]]
         jobs.process_video(self.args, self.entry)
         self.assertFalse((self.job / "finished").exists())
+        (self.job / "draft.mp4").touch()
+        (self.job / "draft.json").touch()
         jobs.process_video(self.args, self.entry)
         self.assertEqual(
-            self.render.call_args.args[-3:], ("--exclude-highlights", 3, 5)
+            self.render.call_args_list,
+            [
+                call(
+                    self.job / "draft.mp4",
+                    "predict",
+                    self.job / "source.mp4",
+                    "--model",
+                    "5",
+                ),
+                call(
+                    self.upload.call_args.args[1],
+                    "render",
+                    "--from-json",
+                    self.job / "draft.json",
+                    "--exclude-highlights",
+                    3,
+                    5,
+                ),
+            ],
         )
         self.assertTrue((self.job / "finished").exists())
         jobs.process_video(self.args, self.entry)
         self.assertEqual(self.upload.call_count, 2)
         self.assertEqual(self.notify.call_count, 2)
+
+    def test_missing_sent_manifest_cannot_change_review_numbers(self):
+        (self.job / "review_sent").touch()
+        (self.job / "draft.mp4").touch()
+        with self.assertRaisesRegex(ValueError, "draft.json"):
+            jobs.process_video(self.args, self.entry)
+        self.render.assert_not_called()
+        self.upload.assert_not_called()
+
+    def test_existing_review_can_finish_without_new_detection(self):
+        for name in ("review_sent", "draft.mp4", "draft.json"):
+            (self.job / name).touch()
+        self.review.return_value = []
+        jobs.process_video(self.args, self.entry)
+        self.render.assert_not_called()
+        self.upload.assert_called_once_with(
+            "copyto", self.job / "draft.mp4", "mock:games/final/job/highlights.mp4"
+        )
 
     def test_keep_uploads_draft(self):
         self.review.return_value = []
