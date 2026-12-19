@@ -1,13 +1,11 @@
 import copy
-import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import highlights
-from basketball.highlight_detection import merge_yolo_events
 
 
 class EditingTests(unittest.TestCase):
@@ -19,29 +17,6 @@ class EditingTests(unittest.TestCase):
             highlight_crop=[100, 100, 0, 0],
             events=[],
         )
-
-    def test_motion_scores_use_source_time_and_strongest_in_gap(self):
-        from basketball.highlight_detection import merge_motion_events, motion_scores
-
-        scores = motion_scores([bytes([v]) for v in (0, 4, 10)], 1, 10, 8, 4)
-        self.assertEqual(scores, [(4, 10.125), (6, 10.25)])
-        merge_motion_events(self.project, scores, 3)
-        self.assertEqual([e["time"] for e in self.project["events"]], [10.25])
-        with self.assertRaises(ValueError):
-            motion_scores([b"x"], 2, 0, 8, 1)
-
-    def test_hardcode_without_seconds_reads_until_eof(self):
-        proc = MagicMock()
-        proc.stdout = io.BytesIO(bytes(4096) + bytes([255]) * 4096)
-        proc.wait.return_value = 0
-        with (
-            patch("basketball.editing.subprocess.Popen") as popen,
-            patch("basketball.editing.ffmpeg", return_value="ffmpeg"),
-        ):
-            popen.return_value.__enter__.return_value = proc
-            highlights.scan(self.project, 0, None, 3, 3)
-        self.assertNotIn("-t", popen.call_args.args[0])
-        self.assertEqual(len(self.project["events"]), 1)
 
     def test_automatic_export_does_not_relabel_as_confirmed(self):
         event = dict(
@@ -109,10 +84,10 @@ class EditingTests(unittest.TestCase):
             with (
                 patch("sys.argv", args),
                 patch("highlights.render") as render,
-                patch("highlights.scan_yolo") as scan,
+                patch("basketball.modeling.predict.predict") as predict,
             ):
                 highlights.main()
-            scan.assert_not_called()
+            predict.assert_not_called()
             self.assertEqual(render.call_args.kwargs["events"], manifest["events"])
             self.assertIsNone(render.call_args.args[0]["highlight_crop"])
 
@@ -164,27 +139,6 @@ class EditingTests(unittest.TestCase):
                 [c.kwargs["highlight_number"] for c in clip.call_args_list], [1, 2]
             )
             self.assertEqual(json.loads(source.read_text()), manifest)
-
-    def test_duplicate_scans_preserve_labels_and_bound_clips(self):
-        old = dict(id="reviewed", time=20, start=12, end=22, label="miss")
-        self.project["events"] = [copy.deepcopy(old)]
-        result = dict(times=[1, 20.1, 39.8], duration=40, crop=[0, 0, 100, 100])
-        merge_yolo_events(self.project, result, gap=3)
-        before = copy.deepcopy(self.project)
-        merge_yolo_events(self.project, result, gap=3)
-        self.assertEqual(self.project, before)
-        self.assertEqual(self.project["events"][0], old)
-        highlights.validate(self.project)
-        self.assertEqual(
-            [(e["start"], e["end"]) for e in self.project["events"][1:]],
-            [(0, 10), (30, 40)],
-        )
-
-    def test_invalid_result_does_not_partially_append(self):
-        result = dict(times=[5, 100], duration=40, crop=[0, 0, 100, 100])
-        with self.assertRaises(ValueError):
-            merge_yolo_events(self.project, result, gap=3)
-        self.assertEqual(self.project["events"], [])
 
     def test_review_and_dataset_use_event_region(self):
         region = [40, 40, 30, 30]

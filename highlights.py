@@ -6,35 +6,40 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from basketball.config import CLASSIFIERS
 from basketball.editing import (
     LABELS,
     ROOT,
+    candidate_event,
     dataset,
     ffmpeg,
     render,
     review,
     save,
-    scan,
     selected,
     validate,
 )
 from basketball.editing import clip as clip
 from basketball.editing import crop as crop
 from basketball.editing import run as run
-from basketball.highlight_detection import add_scan_options, candidate_event, scan_yolo
 from basketball.json_io import read_json
 from basketball.video_io import check_outputs
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", type=Path, default=ROOT / "data/current_game.json")
+    parser.add_argument(
+        "--project", type=Path, default=ROOT / "data/processed/current_game.json"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
     predict = sub.add_parser("predict", help="YOLO 自動找框，R(2+1)D 判斷進球並剪輯")
     predict.add_argument("source", type=Path)
     predict.add_argument(
-        "--model", choices=("4", "5"), default="5", help="預設使用五部模型"
+        "--model",
+        choices=tuple(CLASSIFIERS),
+        default="5",
+        help="預設使用五部模型，5-extra 使用增加負樣本的版本",
     )
     predict.add_argument("--out", type=Path, required=True)
     rim_crop = [140, 140, 810, 450]
@@ -46,40 +51,6 @@ def _build_parser() -> argparse.ArgumentParser:
     label = sub.add_parser("label")
     label.add_argument("id")
     label.add_argument("value", choices=LABELS)
-    for name in ("scan", "auto"):
-        scan_parser = sub.add_parser(name)
-        scan_parser.add_argument("--start", type=float, default=0)
-        scan_parser.add_argument(
-            "--seconds",
-            type=float,
-            default=None if name == "auto" else 60,
-            help="分析長度；auto 省略時處理到影片結尾，scan 預設 60 秒",
-        )
-        scan_parser.add_argument("--threshold", type=float, default=3)
-        scan_parser.add_argument("--gap", type=float, default=3)
-        scan_parser.add_argument(
-            "--out",
-            type=Path,
-            required=name == "auto",
-            help="直接輸出自動挑選的精華 MP4",
-        )
-        add_scan_options(scan_parser)
-        if name == "auto":
-            scan_parser.add_argument("source", type=Path)
-            scan_parser.add_argument(
-                "--rim-crop",
-                nargs=4,
-                type=int,
-                default=rim_crop,
-                metavar=("W", "H", "X", "Y"),
-            )
-            scan_parser.add_argument(
-                "--highlight-crop",
-                nargs=4,
-                type=int,
-                metavar=("W", "H", "X", "Y"),
-                help="省略時保留完整畫面",
-            )
     for name in ("review", "render", "dataset"):
         command_parser = sub.add_parser(name)
         command_parser.add_argument("--out", type=Path, required=name != "render")
@@ -98,13 +69,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _predict(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    from basketball.r2_pipeline import crop as prepare_crop
-    from basketball.r2_pipeline import predict as classify
+    from basketball.modeling.predict import crop as prepare_crop
+    from basketball.modeling.predict import predict as classify
     from basketball.r2_render import manifest
 
     out = args.out.resolve()
     try:
-        check_outputs(out, preview=args.model == "5")
+        check_outputs(out, preview=True)
     except ValueError as exc:
         parser.error(str(exc))
     with tempfile.TemporaryDirectory(prefix="r2_") as folder:
@@ -140,43 +111,10 @@ def _render_from_json(args: argparse.Namespace) -> None:
     render(project, args.out.resolve(), events=events)
 
 
-def _scan(args: argparse.Namespace, project: dict) -> None:
-    if args.out is not None:
-        args.out = args.out.resolve()
-        check_outputs(args.out)
-        if args.debug_out is not None and args.debug_out.resolve() in (
-            args.out,
-            args.out.with_suffix(".json"),
-        ):
-            raise ValueError("--out 與 --debug-out 必須使用不同檔名")
-    if args.method == "hardcode":
-        scan(project, args.start, args.seconds, args.threshold, args.gap)
-    else:
-        scan_yolo(project, args)
-    validate(project)
-    if args.command == "scan":
-        save(args.project, project)
-    if args.out is not None:
-        events = [
-            e
-            for e in project["events"]
-            if args.start <= e["time"]
-            and (args.seconds is None or e["time"] < args.start + args.seconds)
-            and (
-                e["label"] == "made"
-                or (
-                    e["label"] == "candidate"
-                    and e.get("detector", "hardcode") == args.method
-                )
-            )
-        ]
-        render(project, args.out, events=events)
-
-
 def _project_command(args: argparse.Namespace) -> None:
     if args.command == "init" and args.project.exists():
         raise ValueError("project 已存在，請指定新的 --project 路徑")
-    if args.command in ("init", "auto"):
+    if args.command == "init":
         project = dict(
             source=str(args.source.expanduser().resolve()),
             session_id=args.source.stem,
@@ -189,7 +127,7 @@ def _project_command(args: argparse.Namespace) -> None:
     validate(project)
     if args.command == "init":
         save(args.project, project)
-        print("已建立。請先調整 JSON 的籃框／精華裁切座標，再開始掃描。")
+        print("已建立。請確認 JSON 的裁切座標，再用 add 加入事件。")
     elif args.command == "check":
         print("FFmpeg:", ffmpeg())
         print(
@@ -210,8 +148,6 @@ def _project_command(args: argparse.Namespace) -> None:
             raise ValueError("找不到事件 ID")
         matches[0]["label"] = args.value
         save(args.project, project)
-    elif args.command in ("scan", "auto"):
-        _scan(args, project)
     else:
         {"review": review, "render": render, "dataset": dataset}[args.command](
             project, args.out.resolve()
@@ -236,9 +172,6 @@ def main() -> None:
             parser.error("需要 --out 或 --from-json")
         if args.exclude_highlights is not None:
             parser.error("--exclude-highlights 需要搭配 --from-json")
-    if args.command in ("scan", "auto"):
-        if args.crop_scale is not None and args.method != "yolo":
-            parser.error("--crop-scale 需要搭配 --method yolo")
     _project_command(args)
 
 
@@ -246,4 +179,4 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as e:
-        raise SystemExit(f"錯誤：{e}")
+        raise SystemExit(f"錯誤：{e}") from e

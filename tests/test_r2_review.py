@@ -13,14 +13,21 @@ class ReviewTest(unittest.TestCase):
         self.scan = dict(
             frames=3000,
             source=__file__,
-            weights={"4": "a", "5": "b"},
+            weights={"5": "baseline", "5-extra": "retrained"},
             roi=[128, 128, 888, 412],
             gate=8,
             threshold=0.5,
             candidates=[
-                {"frame": 600, "time": 10.01, "models": "45", "4": 0.7, "5": 0.8},
-                {"frame": 720, "time": 12.012, "models": "5", "4": 0.1, "5": 0.9},
-                {"frame": 1800, "time": 30.03, "models": "45", "4": 0.99, "5": 0.95},
+                {
+                    "frame": frame,
+                    "time": frame * 1001 / 60000,
+                    "models": ["5", "5-extra"] if extra > 0.5 else ["5"],
+                    "5": score,
+                    "5-extra": extra,
+                }
+                for frame, score, extra in (
+                    (600, 0.8, 0.7), (720, 0.9, 0.1), (1800, 0.95, 0.99)
+                )
             ],
         )
 
@@ -71,7 +78,7 @@ class ReviewTest(unittest.TestCase):
             source.parent.mkdir()
             source.write_bytes(b"original")
             argv = ["highlights.py", "predict", str(source), "--out", str(out)]
-            with patch("sys.argv", argv), patch("basketball.r2_pipeline.crop") as crop:
+            with patch("sys.argv", argv), patch("basketball.modeling.predict.crop") as crop:
                 with self.assertRaises(SystemExit):
                     highlights.main()
                 crop.assert_not_called()
@@ -123,10 +130,22 @@ class ReviewTest(unittest.TestCase):
         )
         self.assertEqual(count, sum(c["end"] - c["start"] for c in clips))
 
-    def test_disagreement_is_its_own_list(self):
+    def test_saved_reviewed_cuts_keep_their_numbered_events(self):
+        for event, codes in zip(self.scan["candidates"], ("45", "5", "45"), strict=True):
+            event["models"] = codes
         self.assertEqual(
-            [e["frame"] for e in manifest(self.scan, "diff")["events"]], [720]
+            [e["frame"] for e in manifest(self.scan, "5")["events"]], [600, 720, 1800]
         )
+        with self.assertRaisesRegex(ValueError, "Unknown classifier"):
+            manifest(self.scan, "4")
+
+    def test_each_classifier_uses_its_own_selection(self):
         self.assertEqual(
-            [e["frame"] for e in manifest(self.scan, "4")["events"]], [600, 1800]
+            [e["frame"] for e in manifest(self.scan, "5-extra")["events"]],
+            [600, 1800],
+        )
+        self.scan["candidates"][0]["models"] = "5-extra"
+        self.scan["candidates"][1]["models"] = "5"
+        self.assertEqual(
+            [e["frame"] for e in manifest(self.scan, "5")["events"]], [720, 1800]
         )

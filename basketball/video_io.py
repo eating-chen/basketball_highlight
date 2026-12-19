@@ -5,8 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from basketball.features import FPS, FRAME_BYTES
 from basketball.json_io import read_json, write_json
-from basketball.r2_common import FPS, FRAME_BYTES
 
 
 def ffmpeg() -> str:

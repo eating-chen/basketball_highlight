@@ -2,12 +2,9 @@
 """Local basketball review and highlight pipeline. Python 3.12+, FFmpeg."""
 
 import json
-import math
-import subprocess
 import tempfile
 from pathlib import Path
 
-from basketball.highlight_detection import merge_motion_events, motion_scores
 from basketball.json_io import write_json as save
 from basketball.video_io import check_outputs
 from basketball.video_io import ffmpeg as ffmpeg
@@ -16,6 +13,12 @@ from basketball.video_io import run_ffmpeg as run
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_CLIP_FPS = 30
 LABELS = ("candidate", "made", "miss", "uncertain")
+
+
+def candidate_event(event_id: str, time: float) -> dict:
+    """Keep ten seconds of footage with up to eight seconds of lead-in."""
+    start = max(0, time - 8)
+    return dict(id=event_id, time=time, start=start, end=start + 10, label="candidate")
 
 
 def validate(p: dict) -> None:
@@ -116,39 +119,12 @@ def review(p: dict, out: Path) -> None:
         run([*args, "-vf", tiles, "-frames:v", 1, out / f"{name}.jpg"])
     data = json.dumps(p, ensure_ascii=False).replace("<", "\\u003c")
     (out / "index.html").write_text(
-        (ROOT / "review.html").read_text().replace("__PROJECT_JSON__", data)
+        Path(__file__)
+        .with_name("review.html")
+        .read_text()
+        .replace("__PROJECT_JSON__", data)
     )
     print("開啟：", out / "index.html")
-
-
-def scan(
-    p: dict, begin: float, seconds: float | None, threshold: float, gap: float
-) -> None:
-    if (
-        not all(math.isfinite(v) for v in (begin, threshold, gap))
-        or begin < 0
-        or threshold <= 0
-        or gap <= 0
-        or (seconds is not None and (not math.isfinite(seconds) or seconds <= 0))
-    ):
-        raise ValueError("掃描參數必須為有限正數（start 可為零）")
-    rate, size = 8, 64 * 64
-    vf = f"fps={rate},{crop(p['rim_crop'])},scale=64:64,format=gray"
-    cmd = [ffmpeg(), "-v", "error", "-nostdin", "-ss", str(begin), "-i", p["source"]]
-    if seconds is not None:
-        cmd += ["-t", str(seconds)]
-    cmd += ["-an", "-vf", vf, "-f", "rawvideo", "-"]
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
-        try:
-            frames = iter(lambda: proc.stdout.read(size), b"")
-            scores = motion_scores(frames, size, begin, rate, threshold)
-            if proc.wait():
-                raise ValueError("影片解碼失敗")
-        except BaseException:
-            proc.terminate()
-            proc.wait()
-            raise
-    merge_motion_events(p, scores, gap)
 
 
 def render(p: dict, out: Path, events: list[dict] | None = None) -> None:

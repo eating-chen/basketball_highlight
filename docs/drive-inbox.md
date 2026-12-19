@@ -1,6 +1,10 @@
-# 舊版 Google Drive 收件與審片
+# Google Drive 收件與審片
 
-這條流程用 `auto --method yolo` 剪初版，與 [README](../README.md) 的 `predict --model 5` 分開。請從專案根目錄執行。
+新工作使用與本機相同的 `predict --model 5`。執行排程的電腦會下載原片，用 YOLO 自動找框，再由五部版 R(2+1)D-18 判斷進球。請從專案根目錄執行。
+
+- 先依 [安裝說明](../README.md#本機安裝) 和 [權重清單](../README.md#環境與權重) 準備 FFmpeg、ffprobe、字型、YOLO 籃框權重和 `models/r2plus1d_5.pt`。
+- 請使用固定鏡頭、有音軌、可讀取總幀數的 `60000/1001` fps 原片。整數 60 fps 不適用。[本機檢查方式](../README.md#1-產生初版) 也適用於雲端收件。
+- 已建立的完整初版會沿用原本編號。已送審時若本機缺少 `draft.mp4` 或 `draft.json`，請還原當時的檔案，避免把舊的排除清單套在不同的預測結果上。
 
 先完成步驟 1–4，用一支有進球的短片手動跑一輪。確認終版剪得對後，再設定寄信和排程。
 
@@ -10,7 +14,7 @@
 
 ```sh
 cd ~/basketball_highlight
-uv sync --extra detection
+uv sync --locked --extra detection
 sudo apt install rclone
 rclone config
 ```
@@ -25,7 +29,7 @@ rclone config
 .venv/bin/python cloud_highlights.py --drive 'gdrive:籃球精華'
 ```
 
-第一次會在 Google Drive 建立 `籃球精華/incoming`。進入該資料夾，上傳一支**至少 10 秒、籃框清楚且含進球**的短片，每支影片使用不同檔名。等 Drive 上傳完成後，再執行上面同一行。程式會下載原片，用 `--max-gap 0.3` 剪出有編號的 `draft.mp4`，並在終端機印出審片資料夾連結。
+第一次會在 Google Drive 建立 `籃球精華/incoming`。進入該資料夾，上傳一支**至少 10 秒、籃框清楚且含進球**的短片，每支影片使用不同檔名。等 Drive 上傳完成後，再執行上面同一行。程式會下載原片，用五部模型剪出有編號的 `draft.mp4`，並在終端機印出審片資料夾連結。
 
 ### 步驟 3：看初版並回傳要刪的編號
 
@@ -35,7 +39,7 @@ rclone config
 
 ### 步驟 4：確認終版
 
-再跑一次步驟 2 的指令。程式會讀取 `exclude.txt`，把終版上傳到 `籃球精華/final/<影片 ID>/highlights.mp4`，並在終端機印出影片連結。刪除指定片段後，終版從 `highlight/1` 重新編號。整個審片流程完成前，請保留 `incoming` 的原片和本機 `output/cloud_jobs/` 裡的工作資料。
+再跑一次步驟 2 的指令。程式會讀取 `exclude.txt`，把終版上傳到 `籃球精華/final/<影片 ID>/highlights.mp4`，並在終端機印出影片連結。刪除指定片段後，終版從 `highlight/1` 重新編號。整個審片流程完成前，請保留 `incoming` 的原片和本機 `reports/cloud_jobs/` 裡的工作資料。
 
 ### 步驟 5（選用）：開啟 Gmail 通知
 
@@ -77,16 +81,16 @@ account default : basketball
 ```sh
 sudo apt install cron
 sudo service cron start
-mkdir -p output
+mkdir -p reports
 crontab -e
 ```
 
 在 crontab 加入下面這一行。替換實際 repo 路徑與信箱。先用終端紀錄收連結時，把 `--email your-email@gmail.com` 整段省略即可。
 
 ```cron
-*/5 * * * * cd /home/eating/basketball_highlight && .venv/bin/python cloud_highlights.py --drive 'gdrive:籃球精華' --email your-email@gmail.com >> output/cloud_highlights.log 2>&1
+*/5 * * * * cd /home/eating/basketball_highlight && .venv/bin/python cloud_highlights.py --drive 'gdrive:籃球精華' --email your-email@gmail.com >> reports/cloud_highlights.log 2>&1
 ```
 
-用 `crontab -l` 確認設定有存下來，等第一輪執行後可用 `tail -f output/cloud_highlights.log` 看進度。Ubuntu／WSL 和 cron 服務要保持運行。上一次仍在剪片時，新一輪排程會跳過，避免重複剪片。
+用 `crontab -l` 確認設定有存下來，等第一輪執行後可用 `tail -f reports/cloud_highlights.log` 看進度。Ubuntu／WSL 和 cron 服務要保持運行。上一次仍在剪片時，新一輪排程會跳過，避免重複剪片。
 
 如果初版掃描失敗，先看終端或 log。處理問題後，刪除相應工作資料夾的 `scan_failed`，下次執行會重試。如果刪除清單填錯，請在 Drive 更新原來的 `exclude.txt`，使該資料夾只保有一份清單。

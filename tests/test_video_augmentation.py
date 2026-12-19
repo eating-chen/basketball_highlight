@@ -5,7 +5,7 @@ if find_spec("torchvision") is None:
     raise unittest.SkipTest("requires detection extra")
 import torch
 
-from training.train_augmented import augment
+from basketball.modeling.train_augmented import augment
 
 
 class ClipAugmentation(unittest.TestCase):
@@ -25,7 +25,7 @@ class ClipAugmentation(unittest.TestCase):
         torch.testing.assert_close(a, augment(x, gen.set_state(saved)))
 
     def test_paired_coverage_and_matching_random_stream(self):
-        from training.train_augmented import paired_mask
+        from basketball.modeling.train_augmented import paired_mask
 
         fixed = torch.Generator().manual_seed(43)
         random = torch.Generator().manual_seed(43)
@@ -56,9 +56,9 @@ class ClipAugmentation(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from training import video_tuning as tuning
+        from basketball.json_io import read_json
+        from basketball.modeling import video_tuning as tuning
 
-        default = tuning.OUT
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("one", "two"):
                 out = Path(tmp) / name
@@ -70,13 +70,12 @@ class ClipAugmentation(unittest.TestCase):
                     "probe", 2, torch.tensor([[0.0, 1.0]]), [(1, 0, 30)], truth, out=out
                 )
                 self.assertEqual(result["tp"], 1)
-                self.assertEqual(tuning.read(out / "probe_2.json")["summary"], result)
-                self.assertEqual(tuning.OUT, default)
+                self.assertEqual(read_json(out / "probe_2.json")["summary"], result)
 
     def test_validation_preserves_offset_and_partial_batch(self):
         from unittest.mock import Mock
 
-        from training.video_tuning import validation_logits
+        from basketball.modeling.video_tuning import validation_logits
 
         model = Mock(side_effect=lambda x: x)
         result = validation_logits(model, lambda ids: torch.tensor(list(ids)), 3, 6)
@@ -87,8 +86,10 @@ class ClipAugmentation(unittest.TestCase):
     def test_restore_rejects_changed_flip_strategy(self):
         from unittest.mock import patch
 
-        from training.train_augmented import _restore_checkpoint
+        from basketball.modeling.train_augmented import _restore_checkpoint
 
-        with patch("torch.load", return_value={"paired": True}):
-            with self.assertRaisesRegex(ValueError, "flip strategy"):
-                _restore_checkpoint("mock", False, None, None, None)
+        with (
+            patch("torch.load", return_value={"paired": False}),
+            self.assertRaisesRegex(ValueError, "flip strategy"),
+        ):
+            _restore_checkpoint("mock", None, None, None)

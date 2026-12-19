@@ -1,15 +1,6 @@
-import csv
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from evaluate_highlights import (
-    evaluate,
-    format_seconds,
-    shot_row,
-    validation_metrics,
-    write_scan_csv,
-)
+from basketball.modeling.evaluate import evaluate, validation_metrics
 
 
 class EvaluationTests(unittest.TestCase):
@@ -28,26 +19,6 @@ class EvaluationTests(unittest.TestCase):
         metrics = validation_metrics([dict(tp=1, fp=1, fn=0), dict(tp=1, fp=0, fn=2)])
         self.assertEqual(metrics["f1"], 4 / 7)
         self.assertEqual(validation_metrics([dict(tp=0, fp=0, fn=1)])["precision"], 0)
-        self.assertEqual(format_seconds(125.5), "02:05.50")
-        self.assertEqual(
-            shot_row({"id": 1, "range": "a"}, [{1: 3.5}, {}], "missing"),
-            [1, "a", 3.5, "", "分類漏掉"],
-        )
-
-    def test_scan_and_transfer_keep_distinct_csv_formats(self):
-        events = [dict(id=1, range="10-12")]
-        report = self.run_case([(10, 12)], [14.5])
-        for transfer, missing, detail in [
-            (False, "未找到動作", ["14.5", "區間外或重複"]),
-            (True, "無匹配動作", ["10-12", "2.5"]),
-        ]:
-            with self.subTest(transfer=transfer), TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                write_scan_csv(root, events, [report, report], transfer=transfer)
-                with (root / "shots.csv").open(encoding="utf-8-sig") as shots:
-                    self.assertEqual(list(csv.reader(shots))[1][-1], missing)
-                with (root / "unmatched.csv").open(encoding="utf-8-sig") as unmatched:
-                    self.assertEqual(list(csv.reader(unmatched))[1][2:], detail)
 
     def test_duplicates_are_false_positives(self):
         r = self.run_case([(10, 12)], [10.5, 11])
@@ -56,6 +27,11 @@ class EvaluationTests(unittest.TestCase):
     def test_overlapping_ranges_do_not_lose_valid_matches(self):
         r = self.run_case([(0, 4), (2, 3)], [2.5, 4])
         self.assertEqual((r["tp"], r["fp"], r["fn"]), (2, 0, 0))
+
+    def test_shared_boundary_counts_each_prediction_once(self):
+        ranges = [(1687, 1688), (1688, 1690)]
+        self.assertEqual(self.run_case(ranges, [1688])["tp"], 1)
+        self.assertEqual(self.run_case(ranges, [1688, 1687.5])["tp"], 2)
 
     def test_inclusive_boundaries_and_explicit_tolerance(self):
         self.assertEqual(self.run_case([(10, 12), (20, 22)], [10, 22])["tp"], 2)
