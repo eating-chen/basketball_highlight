@@ -1,9 +1,22 @@
 import unittest
 
-from basketball.modeling.evaluate import evaluate, validation_metrics
+from basketball.modeling.evaluate import evaluate, evaluate_windows, validation_metrics
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_window_centers_suppress_weaker_overlaps_before_matching(self):
+        truth = dict(source="x", events=[dict(id=1, start=3, end=4)])
+        windows = [(1, t, t + 4, None) for t in range(0, 10, 2)]
+        result = evaluate_windows(truth, windows, [0.6, 0.9, 0.7, 0.8, 0.5])
+        self.assertEqual([e["prediction_time"] for e in result["rows"]], [4, 8])
+        self.assertEqual((result["tp"], result["fp"], result["fn"]), (1, 1, 0))
+        fp = result["rows"][1]
+        self.assertEqual(
+            (fp["game"], fp["start"], fp["end"], fp["score"]), (1, 6, 10, 0.8)
+        )
+        with self.assertRaises(ValueError):
+            evaluate_windows(truth, windows, [float("nan")] * 5)
+
     def run_case(self, ranges, times, tolerance=0):
         truth = dict(
             source="video.mp4",

@@ -14,7 +14,7 @@ def main() -> None:
     torch.set_num_threads(6)
     torch.manual_seed(43)
     directory = training_dir(extra_negatives=True)
-    train, val, truth = te.dataset(5, extra_negatives=True)
+    train, val, truth = te.dataset(5, extra_negatives=True, original_windows=True)
     print(
         "訓練段數、驗證候選、標註進球",
         len(train),

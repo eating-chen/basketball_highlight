@@ -6,6 +6,28 @@ import json
 import math
 from pathlib import Path
 
+from basketball.features import SCORE_THRESHOLD
+
+
+def evaluate_windows(truth: dict, windows: list, scores: list[float]) -> dict:
+    """Report the center of each high-scoring window, suppressing overlapping hits."""
+    ranked = sorted(zip(windows, scores, strict=True), key=lambda pair: -pair[1])
+    events = []
+    for (game, start, end, _), score in ranked:
+        if not math.isfinite(score):
+            raise ValueError("Non-finite window score")
+        center = (start + end) / 2
+        if score > SCORE_THRESHOLD and all(
+            abs(center - e["time"]) >= end - start for e in events
+        ):
+            events.append(
+                dict(time=center, game=game, start=start, end=end, score=score)
+            )
+    result = evaluate(truth, dict(source=truth["source"], events=events))
+    for row, event in zip(result["rows"][: len(events)], events, strict=True):
+        row.update({k: event[k] for k in ("game", "start", "end", "score")})
+    return result
+
 
 def distance(time: float, event: dict) -> float:
     return max(event["start"] - time, 0, time - event["end"])

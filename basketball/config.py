@@ -14,11 +14,14 @@ KINETICS_WEIGHTS = MODEL_DIR / "r2plus1d_18-91a641e6.pth"
 CLASSIFIERS = {
     "5": MODEL_DIR / "r2plus1d_5.pt",
     "5-extra": MODEL_DIR / "r2plus1d_5_extra.pt",
+    "5-tail": MODEL_DIR / "r2plus1d_5_tail.pt",
+    "5-extra-tail": MODEL_DIR / "r2plus1d_5_extra_tail.pt",
 }
 
 
-def training_dir(*, extra_negatives: bool = False) -> Path:
-    return MODEL_DIR / ("train5_extra" if extra_negatives else "train5")
+def training_dir(*, extra_negatives: bool = False, extended: bool = False) -> Path:
+    folder = "train5_extra" if extra_negatives else "train5"
+    return MODEL_DIR / (folder + "_tail" if extended else folder)
 
 
 def game_source(game: int) -> Path:

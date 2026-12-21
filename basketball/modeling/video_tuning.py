@@ -37,7 +37,7 @@ def model_for(path):
     return model.eval().to(memory_format=LAYOUT)
 
 
-def video_inputs(rows, folders):
+def video_inputs(rows, folders, *, sample=sample_window):
     files = [
         np.memmap(folder / "frames.rgb", "uint8", "r").reshape(-1, *FRAME_SHAPE)
         for folder in folders
@@ -45,7 +45,7 @@ def video_inputs(rows, folders):
     transform = WEIGHTS.transforms()
 
     def batch(ids):
-        clips = [files[g - 1][sample_window(a)] for g, a, _ in (rows[j] for j in ids)]
+        clips = [files[g - 1][sample(a)] for g, a, _ in (rows[j] for j in ids)]
         return transform(
             torch.from_numpy(np.stack(clips)).permute(0, 1, 4, 2, 3)
         ).contiguous(memory_format=LAYOUT)

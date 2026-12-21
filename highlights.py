@@ -39,7 +39,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--model",
         choices=tuple(CLASSIFIERS),
         default="5",
-        help="預設使用五部模型，5-extra 使用增加負樣本的版本",
+        help="預設使用 5，extra 表示增加負樣本，tail 表示延長進球取樣搜尋 1 秒（需另行訓練）",
     )
     predict.add_argument("--out", type=Path, required=True)
     rim_crop = [140, 140, 810, 450]

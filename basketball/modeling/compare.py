@@ -44,7 +44,7 @@ def replay(
 
 def main() -> None:
     torch.set_num_threads(6)
-    _, val, truth = dataset(5)
+    _, val, truth = dataset(5, original_windows=True)
     if len(val) != 232:
         raise ValueError("Unexpected five-game validation size")
     batch = vt.video_inputs(val, FOLDERS)

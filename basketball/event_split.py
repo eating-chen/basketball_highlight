@@ -2,7 +2,9 @@
 
 import random
 
-from basketball.features import HALF_WINDOW, WINDOW_FRAMES
+from basketball.features import FPS, HALF_WINDOW, WINDOW_FRAMES, motion_curve
+
+MADE_TAIL_SECONDS = 1
 
 
 def blocks(events, duration, target, seed, *, test_target=None):
@@ -42,19 +44,21 @@ def blocks(events, duration, target, seed, *, test_target=None):
     return result
 
 
-def train_windows(frames, labels):
-    import numpy as np
+def labeled_window(
+    frames, event: dict, *, tail_seconds: int = 0
+) -> tuple[int, int, float]:
+    """Find a motion peak for sampling without changing the human label."""
+    a = round(event["start"] * FPS)
+    b = min(len(frames), round((event["end"] + tail_seconds) * FPS))
+    motion = motion_curve(frames[a:b])
+    local_peak = int(motion.argmax())
+    peak = a + local_peak
+    # For a one-second annotation the 61st frame can fall just past the label.
+    start = max(a, min(peak - HALF_WINDOW, b - WINDOW_FRAMES))
+    return start, peak, float(motion[local_peak])
 
-    from basketball.features import FPS, motion_curve
 
-    starts = []
-    for e in labels:
-        a, b = round(e["start"] * FPS), round(e["end"] * FPS)
-        motion = motion_curve(frames[a:b])
-        # For a one-second range, allow the 61-frame window one extra frame.
-        starts.append(
-            int(
-                np.clip(a + motion.argmax() - HALF_WINDOW, a, max(a, b - WINDOW_FRAMES))
-            )
-        )
-    return starts
+def train_windows(frames, labels, *, tail_seconds: int = 0) -> list[int]:
+    return [
+        labeled_window(frames, event, tail_seconds=tail_seconds)[0] for event in labels
+    ]
