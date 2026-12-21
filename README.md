@@ -7,6 +7,10 @@ YOLO 找出固定鏡頭中的籃框，R(2+1)D-18 讀取籃框附近的連續畫�
 | 核對五場人工標註 | 用瀏覽器開啟本機 `reports/review/index.html`，見[逐球審片](#逐球審片) |
 | 自動剪片，再刪除誤報 | [剪輯與審片](#剪輯與審片) |
 | 準備資料、重現模型 | [訓練導讀](docs/training.md) · [模型架構](docs/r2plus1d.md) · [逐行除錯](docs/trace_batch.md) |
+| 不用 Motion Score，測試整段取樣 | [比較 16、48、100 張](docs/training.md#整段均勻取樣實驗) |
+| 調整負樣本數量 | [完整審片後的比例比較](docs/training.md#類別不平衡一定要抽成固定比例嗎) · [原始比例實驗](docs/training.md#48-張實驗的正負樣本比例) |
+| 比較損失函數 | [Cross Entropy 與 Focal Loss](docs/training.md#cross-entropy-與-focal-loss) |
+| 查看保留測試集成績 | [48 張模型的 36 球測試](docs/training.md#48-張模型的保留測試集) |
 | 收件、審片、上傳 Google Drive | [雲端操作](docs/drive-inbox.md) · [手動上傳](#手動上傳與通知) |
 
 ## 專案配置
@@ -55,7 +59,7 @@ make test
 | `models/r2plus1d_5_extra.pt` | `--model 5-extra`，五場加 163 段負樣本 |
 | `models/r2plus1d_18-91a641e6.pth` | Kinetics-400 起始權重，僅訓練需要 |
 
-剪片需要 YOLO 和一份指定版本的分類權重。程式優先讀取 `models/yolo_hoop.pt`，缺少時會使用 Git 隨附的 `best.pt`。原片、RGB 快取、訓練產物與審片影片不進 Git。新環境請取得對應的分類權重或自行訓練。
+剪片需要 YOLO 和一份指定版本的分類權重。Git 隨附的 YOLO 權重位於 `models/yolo_hoop.pt`。若缺少該檔，程式仍可讀取舊版放在根目錄的 `best.pt`。原片、RGB 快取、訓練產物與審片影片不進 Git。新環境請取得對應的分類權重或自行訓練。
 
 ## 逐球審片
 
@@ -63,13 +67,62 @@ make test
 
 | 影片 | 原片，位於 `data/raw/` | 標註球數 |
 | --- | --- | ---: |
-| G01 | `20261207-1.MP4` | 79 |
+| G01 | `20261207-1.MP4` | 78 |
 | G02 | `20261207-2.MP4` | 21 |
 | G03 | `20261207-3.MP4` | 54 |
 | G04 | `20261130/20261130-1.MP4` | 56 |
 | G05 | `20261130/20261130-2.MP4` | 30 |
 
-每場一支靜音審片影片，合計 240 個人工標註區間。左邊看球路，右邊放大籃框。灰色 CONTEXT 是前後各兩秒，綠色 IN RANGE 是標註時間。可按球號跳轉、降速或循環。可為每球記下「有進」「沒進」或「看不清楚」。關頁前請下載 `shot-review.tsv`，網頁不會改寫標註。從原片建立或更新審片用 `make review`，只處理一場可用 `python -m basketball.review_ranges --game 5`。若替換了原片而標註相同，請先移走該場舊審片 MP4 再執行。
+每場一支靜音審片影片，合計 239 個人工標註區間。左邊看球路，右邊放大籃框。影片從標註起點開始，綠色 IN RANGE 對應標註時間，灰色 CONTEXT 是標註結束後多搜尋的 1 秒。可按球號跳轉、降速或循環。
+
+1. 先看整球，記下「有進」「沒進」或「看不清楚」。
+2. 點「動作高峰」暫停在最接近高峰的審片畫面。訓練進球可以展開 16 張取樣縮圖，分開記下有沒有拍到穿框。選「訓練 · 與 model5 取樣不同」可比較上方新版與下方舊版。選「舊取樣沒拍到」可重看已回報的球。G01 頁首的「穿框對照」會顯示現行取樣與逐幀核對的參考畫面，後者只供審閱。詳見[訓練導讀](docs/training.md#核對動作高峰與取樣)。
+3. 關頁前請下載 `shot-review.tsv`，其中包含原片時間、分數、取樣幀與兩種判斷。網頁不會改寫標註。
+
+從原片建立或更新審片用 `make review`，只處理一場可用 `python -m basketball.review_ranges --game 5`。只備有原片和標註時可先審片。執行 `make data` 後再跑 `make review`，網頁會從 RGB 快取和樣本清單核對取樣並內嵌縮圖。若替換了原片而標註相同，請先移走該場舊審片 MP4 再執行。
+
+### 找出訓練集的負樣本候選
+
+在 `reports/review/index.html` 選「訓練｜負樣本候選」。可篩選 G01～G05。只看綠色 **MODEL 4s** 內的動作。沒進可分成彈框、麵包球、傳球或遮擋、其他。若球在灰色 CONTEXT 才穿框，選「只有後 1 秒進」。同一球可能出現在相鄰片段，各自依畫面判斷。按「下一段待確認」繼續，最後按「下載全部候選判斷」匯出五場的 `train48-all-review.tsv`。判斷保存在目前瀏覽器，與驗證集 FP 分開，不會直接改動訓練資料。
+
+重建完整審片頁可執行以下指令。第一次沒有舊清單可省略 `--prior-review train48-review.tsv`。要接續完整清單，可換成最新匯出的 TSV。詳見[候選挑選方式](docs/training.md#怎麼找模型容易誤判的負樣本)。
+
+```bash
+uv run --locked --extra detection python -m basketball.review_ranges --mine48-all --prior-review train48-review.tsv
+```
+
+要用完整清單[比較負樣本數量](docs/training.md#類別不平衡一定要抽成固定比例嗎)，執行以下指令。它會核對分數與幀號，去除重複片段，把人工確認的進球補入正樣本，並從一般背景中排除進球附近的時段。1:1、1:3、1:5 和保留全部可用背景四組都在記憶體中微調，不會覆寫推論權重。
+
+```bash
+uv run --locked --extra detection python -m basketball.modeling.train --partial48-all --review-tsv train48-all-review.tsv
+```
+
+若要只比較損失函數，使用同一份完整清單執行以下指令。每個種子都會從相同的分類層與時間卷積開始，分別以交叉熵、Focal Loss（γ = 2）微調。這個指令只跑全量組，不會修改推論權重。
+
+```bash
+uv run --locked --extra detection python -m basketball.modeling.train --compare-focal --review-tsv train48-all-review.tsv
+```
+
+評估先前選定的全量交叉熵模型，用以下指令重建種子 42、43、44 的第 2 輪權重，再掃描五場切分檔中標為 `test` 的時段。指令會輸出各場命中、誤報、漏球數和三個種子的平均指標。模型只存在記憶體中，不會更新 `predict` 使用的權重。日常調參請繼續使用驗證集。
+
+```bash
+uv run --locked --extra detection python -m basketball.modeling.train --test48 --review-tsv train48-all-review.tsv
+```
+
+原本的 `--mine48` 會把訓練分頁換回最多 20 段的短清單，匯出 `train48-review.tsv`。以下指令沿用短清單[比較人工複查前後的結果](docs/training.md#人工複查後的訓練實驗)和[微調最後的時間卷積](docs/training.md#只微調最後的時間卷積與分類層)。為了重現先前結果，請保留兩份 TSV。
+
+```bash
+uv run --locked --extra detection python -m basketball.modeling.train --compare-ratios --review-tsv train48-review.tsv
+uv run --locked --extra detection python -m basketball.modeling.train --partial48 --review-tsv train48-review.tsv
+```
+
+### 複查 48 張實驗的 FP
+
+用瀏覽器開啟 `reports/review/index.html`，點「48 張｜FP 複查」。本次 26 段依場次、原片時間排序，FP 編號和原標註球號分開。綠色 MODEL 4s 是判斷視窗，灰色 CONTEXT 是額外一秒。點「預測中心」看評估使用的時間，也能展開 48 張縮圖逐張核對。即使視窗拍到進球，中心時間落在標註外或同一球已配對，仍可能記為 FP。
+
+選擇「4 秒內有進」「只有後 1 秒進」「沒進」或「看不清楚」，按「下一段待確認」繼續。判斷只保留在目前瀏覽器，關頁前請下載 `fp48-review.tsv`。這些是驗證片段，審片結果不會自動加入訓練集。
+
+如需重新產生，備妥[整段取樣實驗](docs/training.md#整段均勻取樣實驗)的資料和原片後執行 `uv run --locked --extra detection python -m basketball.review_ranges --fp48`。這會重跑 48 張分類器和驗證掃描，將各段影片與縮圖嵌入現有審片頁。一般的 `make review` 會保留上次 FP 結果，資料或模型變更後需另跑 `--fp48` 更新。
 
 ## 剪輯與審片
 
@@ -107,24 +160,35 @@ make data
 python -m basketball.dataset
 ```
 
-首次約需 27 GiB RGB 快取。切分放在 `data/processed/G0N_split.json`。G01～G04 優先沿用既有切分，變更標註時先備份並移走對應的切分檔。原片或裁切座標有變時須重建快取。G05 每次匯入 TXT，產生處理後的 JSON。每場樣本清單同時保留原始 `train`、補充的 `extra_negatives`、驗證候選 `val` 和答案 `truth`。
+首次約需 27 GiB RGB 快取。切分放在 `data/processed/G0N_split.json`。G01～G04 優先沿用既有切分，變更標註時先備份並移走對應的切分檔。原片或裁切座標有變時須重建快取。G05 每次匯入 TXT，產生處理後的 JSON。每場樣本清單同時保留新版 `train`、補充的 `extra_negatives`、驗證候選 `val` 和答案 `truth`。
+
+**人工進球的取樣範圍**從原起點到結束後 1 秒。每球仍抽 16 張。G01 #17 已從進球清單與現行訓練集移除，後續球號維持不變。負樣本、驗證與測試切分維持不變。`original_positive_starts` 記錄原 model5 的起始幀，方便重現。
 
 ## 訓練模型
 
-**model5 是第一個實驗，也是後續比較的基準。** 兩版都用 G01～G05，從 Kinetics-400 權重開始訓練，共用 [train.py](basketball/modeling/train.py)。
+**model5 是第一個實驗，也是後續比較的基準。** 各版本都用 G01～G05，從 Kinetics-400 權重開始訓練，共用 [train.py](basketball/modeling/train.py)。
 
 ```bash
 python -m basketball.modeling.train --train 5
 python -m basketball.modeling.train --train 5 --extra-negatives
 ```
 
-也可用 `make train` 重現 model5，或用 `make train-extra` 重現增加負樣本版。程式優先讀取 `--weights` 指定的 Kinetics 權重，其次使用 `models/` 中的預訓練權重，缺少時由 TorchVision 讀快取或下載。不要把 YOLO 或二分類權重傳給 `--weights`。
+以上兩行分別等同 `make train` 和 `make train-extra`，預設使用延長搜尋的新版取樣。加上 `--original-windows` 可重現對應的舊版。每個版本使用各自的訓練狀態和權重。新版本需要先完成訓練才能指定給 `predict`，預設推論仍使用 model5。
+
+| 訓練參數（接在 `--train 5` 後方） | 推論版本 | 狀態目錄和分類權重，均位於 `models/` |
+| --- | --- | --- |
+| 不加參數 | `5-tail` | `train5_tail/`、`r2plus1d_5_tail.pt` |
+| `--extra-negatives` | `5-extra-tail` | `train5_extra_tail/`、`r2plus1d_5_extra_tail.pt` |
+| `--original-windows` | `5` | `train5/`、`r2plus1d_5.pt` |
+| `--original-windows --extra-negatives` | `5-extra` | `train5_extra/`、`r2plus1d_5_extra.pt` |
+
+程式優先讀取 `--weights` 指定的 Kinetics 權重，其次使用 `models/` 中的預訓練權重，缺少時由 TorchVision 讀快取或下載。不要把 YOLO 或二分類權重傳給 `--weights`。
 
 ### 五部版加負樣本
 
-同一份資料有 169 段進球與 755 段負樣本。加上 `--extra-negatives` 時，每場訓練樣本後再接上補充的負樣本，總數從 924 段增加到 1,087 段。這些額外片段先當沒進，尚未逐段確認。模型架構、學習率和驗證資料相同。
+現行資料有 168 段進球與 755 段負樣本。加上 `--extra-negatives` 時，每場訓練樣本後再接上補充的負樣本，總數從 923 段增加到 1,086 段。原實驗使用 `--original-windows` 重現時才會包含已撤回的 #17，分別有 924 和 1,087 段。這些額外片段先當沒進，尚未逐段確認。模型架構、學習率和驗證資料相同。
 
-兩版的訓練狀態分別放在 `models/train5/` 和 `models/train5_extra/`。看 `metrics.csv` 和 `summary.json` 可確認最佳輪次。若已有完整結果，重跑會驗證第 4 輪。只有續訓狀態時會嘗試接續。從頭訓練時，該版狀態目錄和對應的分類權重需為空或不存在。
+看 `metrics.csv` 和 `summary.json` 可確認最佳輪次。若已有完整結果，重跑會驗證第 4 輪。只有續訓狀態時會嘗試接續。從頭訓練時，該版狀態目錄和對應的分類權重需為空或不存在。
 
 ### 評估
 

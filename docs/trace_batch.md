@@ -27,22 +27,22 @@ epoch 3, batch 1 [1040, 1063, 2, 448]
 
 ## 先定位正式訓練程式
 
-正式入口是 [train.py](../basketball/modeling/train.py)。用 `--train 5` 選五部影片，加上 `--extra-negatives` 便會從同一份 JSON 讀取補充樣本。兩版都呼叫 `run()`。
+正式入口是 [train.py](../basketball/modeling/train.py)。用 `--train 5 --original-windows` 選和本練習一致的五部原版取樣，加上 `--extra-negatives` 便會從同一份 JSON 讀取補充樣本。兩版都呼叫 `run()`。
 
 | 想追的動作 | 在正式程式裡看哪裡 | 練習檔對應位置 |
 | --- | --- | --- |
-| 合併五份 JSON | [train.py 的 dataset()](../basketball/modeling/train.py#L17) | 第 17 行 |
+| 合併五份 JSON | [train.py 的 dataset()](../basketball/modeling/train.py#L35) | 第 17 行 |
 | 把樣本編號換成影片 | [video_tuning.py 的 video_inputs()](../basketball/modeling/video_tuning.py#L40) | 第 24 行建立讀取函式，第 45 行取畫面 |
-| 先學會分兩類 | [train.py 的 run()](../basketball/modeling/train.py#L47)、[video_tuning.py 的 probe()](../basketball/modeling/video_tuning.py#L99) | 第 28～30 行直接載入這一步的成果 |
-| 打亂資料、翻轉畫面、算損失 | [train_augmented.py 的 _train_epoch()](../basketball/modeling/train_augmented.py#L51) | 第 37～60 行 |
-| 算梯度、更新參數 | [train_augmented.py 第 63～65 行](../basketball/modeling/train_augmented.py#L63) | 第 61 行算梯度，練習到此為止 |
-| 驗證並保留最佳權重 | [train_augmented.py 第 149～160 行](../basketball/modeling/train_augmented.py#L149) | 只在正式訓練執行 |
+| 先學會分兩類 | [train.py 的 run()](../basketball/modeling/train.py#L220)、[video_tuning.py 的 probe()](../basketball/modeling/video_tuning.py#L99) | 第 28～30 行直接載入這一步的成果 |
+| 打亂資料、翻轉畫面、算損失 | [train_augmented.py 的 _train_epoch()](../basketball/modeling/train_augmented.py#L53) | 第 37～60 行 |
+| 算梯度、更新參數 | [train_augmented.py 第 65～67 行](../basketball/modeling/train_augmented.py#L65) | 第 61 行算梯度，練習到此為止 |
+| 驗證並保留最佳權重 | [train_augmented.py 第 151～162 行](../basketball/modeling/train_augmented.py#L151) | 只在正式訓練執行 |
 
 ### 為什麼第一批就寫著 epoch 3？
 
-正式流程先載入 [Kinetics-400 預訓練權重](../basketball/modeling/video_tuning.py#L25)。[pool()](../basketball/modeling/train.py#L42) 暫時移除最後的分類層，讓每段影片產生 512 個特徵值。接著裝上 `Linear(512, 2)`，用 L-BFGS 學習如何將這些特徵轉成「沒進」和「進球」兩個分數。這一步固定影片特徵提取器，只將訓練集的特徵與標籤交給 `probe()`。
+正式流程先載入 [Kinetics-400 預訓練權重](../basketball/modeling/video_tuning.py#L25)。[run()](../basketball/modeling/train.py#L248) 暫時移除最後的分類層，再由 [pool()](../basketball/modeling/train.py#L70) 取出每段影片的 512 個特徵值。接著裝上 `Linear(512, 2)`，用 L-BFGS 學習如何將這些特徵轉成「沒進」和「進球」兩個分數。這一步固定影片特徵提取器，只將訓練集的特徵與標籤交給 `probe()`。
 
-程式把這次分類層訓練記作 `linear_2`，並存下 `initial.pt`。這個 `2` 是[程式指定的編號](../basketball/modeling/train.py#L70)，`probe()` 只呼叫一次。接下來才開始微調整個模型，兩輪分別叫 `paired_3` 和 `paired_4`。練習從 `initial.pt` 出發，所以第一批顯示 `epoch 3`。
+程式把這次分類層訓練記作 `linear_2`，並存下 `initial.pt`。這個 `2` 是[程式指定的編號](../basketball/modeling/train.py#L255)，`probe()` 只呼叫一次。接下來才開始微調整個模型，兩輪分別叫 `paired_3` 和 `paired_4`。練習從 `initial.pt` 出發，所以第一批顯示 `epoch 3`。
 
 ## 第一站　把一筆 JSON 變成 16 張圖片
 
@@ -70,7 +70,7 @@ p train[108]
 
 ### 新增的 163 段從哪裡來？
 
-原 model5 有 169 段進球和 755 段負樣本。[dataset.py 的 extra_negatives()](../basketball/dataset.py#L60) 將每場的動作門檻暫時減半，在低於原門檻的候選中優先挑動作較強的片段。每場最多補入該場訓練進球數量的片段。
+原 model5 有 169 段進球和 755 段負樣本。[dataset.py 的 extra_negatives()](../basketball/dataset.py#L295) 將每場的動作門檻暫時減半，在低於原門檻的候選中優先挑動作較強的片段。每場最多補入該場訓練進球數量的片段。
 
 每個新增視窗都要完整落在訓練區間，距區間邊界、進球標註和 G02 已知未進球至少 5 秒，且不和已有樣本或其他新視窗重疊。合格片段先標成 `0`，可能包含投失或背景動作，若進球漏標也可能混進來。最後得到 **169 段進球、918 段負樣本，共 1,087 段**。驗證候選與標註維持原樣。
 
@@ -106,7 +106,7 @@ p y.tolist()
 | ---: | ---: | ---: | ---: | ---: |
 | 4 段 | 3 | 16 幀 | 112 像素 | 112 像素 |
 
-`y.tolist()` 是 `[0, 0, 1, 0]`。每段影片只有一個答案。第 47 行的 [augment()](../basketball/modeling/train_augmented.py#L14) 會做水平翻轉、亮度和對比調整，同一段的 16 幀共用設定。這批只有第二段被翻轉。
+`y.tolist()` 是 `[0, 0, 1, 0]`。每段影片只有一個答案。第 47 行的 [augment()](../basketball/modeling/train_augmented.py#L16) 會做水平翻轉、亮度和對比調整，同一段的 16 幀共用設定。這批只有第二段被翻轉。
 
 ## 第二站　看模型怎麼替第三段打分數
 
@@ -164,7 +164,7 @@ q
 
 這次得到約 `[0.004328, -0.004328]`。兩個數字是損失對分類層兩個偏差參數的梯度，描述參數稍微改變時，損失會往哪個方向變、變化有多大。**此刻權重還沒更新。**
 
-回到正式程式的 [\_train_epoch()](../basketball/modeling/train_augmented.py#L57)，對照每一批會做的事。
+回到正式程式的 [\_train_epoch()](../basketball/modeling/train_augmented.py#L59)，對照每一批會做的事。
 
 ```python
 opt.zero_grad(set_to_none=True)
@@ -179,13 +179,13 @@ opt.step()
 
 1. `zero_grad()` 清掉上一批的梯度。中間的巢狀呼叫就是練習檔拆開給你看的取樣、資料增強、模型預測和損失計算。
 2. `backward()` 算出梯度。接著限制整體梯度的大小，避免單批梯度過大。
-3. **`opt.step()` 才真正更新參數。** [AdamW 的設定](../basketball/modeling/train_augmented.py#L121) 給影片特徵提取器的學習率是 `2e-6`，最後分類層則是 `5e-5`。微調時 `BatchNorm3d` 的運行統計量保持固定。
+3. **`opt.step()` 才真正更新參數。** [AdamW 的設定](../basketball/modeling/train_augmented.py#L123) 給影片特徵提取器的學習率是 `2e-6`，最後分類層則是 `5e-5`。微調時 `BatchNorm3d` 的運行統計量保持固定。
 
 一輪（epoch）會看完全部 1,087 段。每批最多 4 段，所以共有 271 批各 4 段，最後一批 3 段，總計 **272 次更新**。練習只觀察第一批，第一批的平均損失不能代表整輪。
 
 ## 最後，哪一輪會留下來？
 
-每輪結束後，[score()](../basketball/modeling/video_tuning.py#L67) 對 232 段驗證候選算進球分數，保留大於 0.5 的預測。[evaluate()](../basketball/modeling/evaluate.py#L14) 再把預測時間和 35 顆人工標註進球一對一配對。訓練資料的第三欄是標籤，驗證候選的第三欄則是動作高峰幀號，要用它換算原片時間。
+每輪結束後，[score()](../basketball/modeling/video_tuning.py#L67) 對 232 段驗證候選算進球分數，保留大於 0.5 的預測。[evaluate()](../basketball/modeling/evaluate.py#L36) 再把預測時間和 35 顆人工標註進球一對一配對。訓練資料的第三欄是標籤，驗證候選的第三欄則是動作高峰幀號，要用它換算原片時間。
 
 | 重訓階段 | 整輪訓練 loss | 命中 | 誤報 | 漏報 | 驗證 F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -193,7 +193,7 @@ opt.step()
 | 第一輪微調 `paired_3` | 0.2672 | 30 | 3 | 5 | **88.24%** |
 | 第二輪微調 `paired_4` | 0.2803 | 32 | 15 | 3 | 78.05% |
 
-第 4 輪多抓到 2 球，也多了 12 次誤報。[選模型的條件](../basketball/modeling/train_augmented.py#L158) 是驗證 F1 必須比之前更高，所以這次的 `models/r2plus1d_5_extra.pt` 保留第 3 輪。36 顆保留測試進球沒有參與選擇。
+第 4 輪多抓到 2 球，也多了 12 次誤報。[選模型的條件](../basketball/modeling/train_augmented.py#L160) 是驗證 F1 必須比之前更高，所以這次的 `models/r2plus1d_5_extra.pt` 保留第 3 輪。36 顆保留測試進球沒有參與選擇。
 
 想自己核對，可用 VS Code 的 `Ctrl+P` 開啟下表前兩份紀錄。後兩份 `.pt` 是供 PyTorch 載入的權重，列出路徑方便分辨版本。
 

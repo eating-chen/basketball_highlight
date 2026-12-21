@@ -5,10 +5,94 @@ if find_spec("torchvision") is None:
     raise unittest.SkipTest("requires detection extra")
 import torch
 
-from basketball.modeling.train_augmented import augment
+from basketball.modeling.train_augmented import augment, focal_loss
 
 
 class ClipAugmentation(unittest.TestCase):
+    def test_focal_loss_uses_true_class_per_clip_including_weight_gradient(self):
+        logits = torch.tensor([[2.0, 0.0], [1.0, -1.0]], requires_grad=True)
+        labels = torch.tensor([0, 1])
+        pt = logits.softmax(1)[torch.arange(2), labels]
+        expected = (-(1 - pt).square() * pt.log()).mean()
+        actual = focal_loss(logits, labels)
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(actual, logits)[0],
+            torch.autograd.grad(expected, logits)[0],
+        )
+
+    def test_focal_loss_keeps_extreme_logits_finite(self):
+        logits = torch.tensor([[500.0, -500.0]] * 2, requires_grad=True)
+        loss = focal_loss(logits, torch.tensor([0, 1]))
+        self.assertEqual(loss.item(), 500.0)
+        loss.backward()
+        self.assertTrue(torch.isfinite(logits.grad).all())
+
+    def test_temporal_trial_retains_frozen_stats_and_stops_on_flat_f1(self):
+        from unittest.mock import patch
+
+        from torch import nn
+
+        from basketball.modeling.train_augmented import fit_temporal, tune_temporal
+
+        net = nn.Module()
+        net.layer4 = nn.ModuleList([nn.Identity(), nn.Module()])
+        net.layer4[1].conv2 = nn.Sequential(
+            nn.Sequential(
+                nn.Identity(),
+                nn.Identity(),
+                nn.Identity(),
+                nn.Conv3d(1, 1, 1, bias=False),
+            ),
+            nn.BatchNorm3d(1),
+        ).bfloat16()
+        head = nn.Linear(1, 2, bias=False)
+        with torch.no_grad():
+            net.layer4[1].conv2[0][3].weight.fill_(1)
+            head.weight.copy_(torch.tensor([[1.0], [-1.0]]))
+        snapshots = []
+
+        def batch(ids):
+            x = torch.ones(len(ids), 1, 2, 1, 1, dtype=torch.bfloat16)
+            return x, x
+
+        def evaluate(tail):
+            self.assertFalse(tail.norm.training)
+            self.assertFalse(tail.norm.weight.requires_grad)
+            self.assertEqual(tail.norm.num_batches_tracked.item(), 0)
+            snapshots.append((tail.temporal.weight.item(), tail.fc.weight[0].item()))
+            return dict(f1=0.7)
+
+        with patch("torch.save", side_effect=AssertionError), patch("builtins.print"):
+            history = tune_temporal(
+                net, head, batch, torch.arange(2), torch.tensor([1, 1]), 42, evaluate
+            )
+            fixed = fit_temporal(
+                net, head, batch, torch.arange(2), torch.tensor([1, 1]), 42, epochs=2
+            )
+            self.assertEqual(
+                snapshots[2], (fixed.temporal.weight.item(), fixed.fc.weight[0].item())
+            )
+            focal = tune_temporal(
+                net,
+                head,
+                batch,
+                torch.arange(2),
+                torch.tensor([1, 1]),
+                42,
+                evaluate,
+                focal=True,
+            )
+        self.assertEqual(snapshots[0], snapshots[len(history)])
+        self.assertEqual(history[1]["objective"], "cross_entropy")
+        self.assertEqual(focal[1]["objective"], "focal_gamma2")
+        self.assertLess(focal[1]["loss"], history[1]["loss"])
+        self.assertEqual([row["epoch"] for row in history], [0, 1, 2])
+        self.assertNotEqual(snapshots[0][0], snapshots[-1][0])
+        self.assertNotEqual(snapshots[0][1], snapshots[-1][1])
+        self.assertEqual(net.layer4[1].conv2[0][3].weight.item(), 1)
+        self.assertEqual(head.weight[0].item(), 1)
+
     def test_same_transform_for_all_frames(self):
         clip = torch.rand(4, 3, 1, 7, 9).repeat(1, 1, 16, 1, 1)
         a = augment(clip, torch.Generator().manual_seed(43))

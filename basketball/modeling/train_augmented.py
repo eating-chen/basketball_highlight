@@ -3,6 +3,8 @@
 import csv
 import json
 import time
+from collections.abc import Callable
+from copy import deepcopy
 
 import torch
 from torch import nn
@@ -176,3 +178,116 @@ def main(
     )
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(summary)
+
+
+class TemporalTail(nn.Module):
+    """Replay only the trainable end of R(2+1)D-18 from frozen activations."""
+
+    def __init__(self, net: nn.Module, head: nn.Module) -> None:
+        super().__init__()
+        final = net.layer4[1].conv2
+        self.temporal = deepcopy(final[0][3]).float()
+        self.norm = deepcopy(final[1]).requires_grad_(False)
+        self.fc = deepcopy(head)
+        self.eval()  # Keep the original BatchNorm statistics throughout training.
+
+    def forward(self, features: torch.Tensor, residual: torch.Tensor) -> torch.Tensor:
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            x = self.temporal(features)
+        x = (self.norm(x) + residual).relu()
+        return self.fc(nn.functional.adaptive_avg_pool3d(x, 1).flatten(1).float())
+
+
+def focal_loss(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+    """Two-class softmax focal loss with gamma=2 and no class weighting."""
+    ce = nn.functional.cross_entropy(logits, labels, reduction="none")
+    # exp(-ce) is the probability of the true class. Keep its gradient.
+    one_minus_pt = -torch.expm1(-ce)
+    return (one_minus_pt.square() * ce).mean()
+
+
+def fit_temporal(
+    net: nn.Module,
+    head: nn.Module,
+    batch: Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor]],
+    train_ids: torch.Tensor,
+    labels: torch.Tensor,
+    seed: int,
+    *,
+    epochs: int,
+    focal: bool = False,
+    should_stop: Callable[[nn.Module, int, float], bool] | None = None,
+) -> TemporalTail:
+    """Train for a fixed number of epochs unless validation requests early stopping."""
+    tail = TemporalTail(net, head)
+    criterion = focal_loss if focal else nn.functional.cross_entropy
+    optimizer = torch.optim.AdamW(
+        [
+            dict(params=tail.temporal.parameters(), lr=2e-6),
+            dict(params=tail.fc.parameters(), lr=5e-5),
+        ],
+        weight_decay=0.01,
+    )
+    generator = torch.Generator().manual_seed(seed)
+    for epoch in range(epochs + 1):
+        loss_sum = 0.0
+        if epoch:
+            for idx in torch.randperm(len(labels), generator=generator).split(8):
+                optimizer.zero_grad(set_to_none=True)
+                logits = tail(*batch(train_ids[idx]))
+                loss = criterion(logits, labels[idx])
+                loss.backward()
+                nn.utils.clip_grad_norm_(
+                    tail.parameters(), 1.0, error_if_nonfinite=True
+                )
+                optimizer.step()
+                loss_sum += loss.item() * len(idx)
+        if should_stop and should_stop(tail, epoch, loss_sum / len(labels)):
+            break
+    return tail
+
+
+def tune_temporal(
+    net: nn.Module,
+    head: nn.Module,
+    batch: Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor]],
+    train_ids: torch.Tensor,
+    labels: torch.Tensor,
+    seed: int,
+    evaluate: Callable[[nn.Module], dict],
+    *,
+    focal: bool = False,
+) -> list[dict]:
+    """Keep epoch zero as the control and stop after two stale validation rounds."""
+    history = []
+    best = 0
+
+    @torch.no_grad()
+    def should_stop(tail, epoch, loss):
+        nonlocal best
+        row = dict(
+            seed=seed,
+            epoch=epoch,
+            objective="focal_gamma2" if focal else "cross_entropy",
+            **evaluate(tail),
+        )
+        if epoch:
+            row["loss"] = loss
+        history.append(row)
+        print(row, flush=True)
+        if row["f1"] > history[best]["f1"]:
+            best = epoch
+        return epoch - best >= 2
+
+    fit_temporal(
+        net,
+        head,
+        batch,
+        train_ids,
+        labels,
+        seed,
+        epochs=5,
+        focal=focal,
+        should_stop=should_stop,
+    )
+    return history

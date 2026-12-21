@@ -11,6 +11,7 @@ p{margin:8px 0}
 button,a,input,select{background:#243949;color:inherit;border:1px solid #4a6476;border-radius:7px;padding:6px 11px;font:inherit;cursor:pointer}
 button:hover,button.active{background:#49e2b2;color:#102339}
 nav,footer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+[hidden]{display:none!important}
 video{display:block;width:100%;max-height:58vh;background:#091017}
 strong{color:#49e2b2}
 #list{display:flex;flex-wrap:wrap;gap:5px;max-height:160px;overflow:auto;margin-top:10px}
@@ -18,11 +19,33 @@ strong{color:#49e2b2}
 button.marked{border:2px solid #ffb54b}
 input{width:145px;cursor:text}
 small{color:#bcd0dc}
+#motion{padding:10px 14px;background:#172b3b;border-radius:10px;font-variant-numeric:tabular-nums}
+#motion nav{margin:0;gap:8px 16px}
+#peak,#flags,.check{color:#ffcb77}
+.sheet{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:8px auto;max-width:1056px}
+.sheet button{padding:0;min-width:0;font-size:13px}
+.sheet span{display:block;aspect-ratio:1;background-image:var(--sheet);background-size:800% 200%}
+.sheet button:hover{outline:2px solid #49e2b2}
+summary{cursor:pointer;color:#95deff}
+#fpPanel{padding:12px 16px;background:#172b3b;border-radius:10px;font-variant-numeric:tabular-nums}
+#fpPanel nav{margin:4px 0}
+#fpPanel progress{accent-color:#49e2b2;width:110px}
+#fpPanel button.active{box-shadow:inset 0 0 0 2px #49e2b2}
+#fpPanel button:disabled{opacity:.5;cursor:default}
+#fpTab,#trainTab{border-color:#49e2b2}
+@media(max-width:750px){.sheet{grid-template-columns:repeat(4,1fr)}body{padding:10px}}
 
 </style>
 <h1>逐球審片</h1>
-<p>看右邊的放大畫面。球穿過籃框時，若上方顯示 <strong>IN RANGE</strong> 就在原區間內。灰色 CONTEXT 是前後各補的 2 秒。</p>
+<p id="intro">從標註起點開始看右側籃框。綠色 <strong>IN RANGE</strong> 是原區間，灰色 CONTEXT 是額外搜尋的 1 秒。人工標註決定進球，動作高峰只用來挑畫面。</p>
 <nav id="tabs"></nav>
+<nav id="rimLinks" hidden></nav>
+<p id="fpIntro" hidden>看右側放大的籃框。<strong>MODEL 4s</strong> 是模型取樣的四秒，灰色 CONTEXT 是額外一秒。FP 表示中心時間沒配對到進球，請依畫面判斷。</p>
+<nav id="trainIntro" hidden>
+  <select id="trainGame" aria-label="篩選訓練場次"></select>
+  <span>只判斷綠色 <strong>MODEL 4s</strong> 內的動作。若球在灰色 CONTEXT 才穿框，選「只有後 1 秒進」。</span>
+  <small id="overlap"></small>
+</nav>
 <video controls playsinline id="player" preload="metadata"></video>
 <nav>
 <button id="prev">上一球</button>
@@ -33,37 +56,198 @@ small{color:#bcd0dc}
 <option value=".5">0.5 倍速</option>
 <option value="1" selected>正常速度</option>
 <option value="2">2 倍速</option></select><label><input type="checkbox" style="width:auto" id="loop">循環本球</label><strong id="where"></strong></nav>
+<section id="motion" hidden>
+  <nav><strong id="role"></strong><button id="peak" title="暫停在最接近動作高峰的審片畫面"></button>
+    <span id="window"></span><span id="flags"></span></nav>
+  <small id="note"></small>
+  <details id="samples">
+    <summary id="sampleTitle">查看新版取樣的 16 張畫面</summary>
+    <small>由左至右、由上到下，每隔 4 幀取一張。下方是原片時間。點圖可定位影片，縮圖來自訓練裁切快取，尚未做資料增強。</small>
+    <div id="rimHint" hidden><strong>目前訓練取樣</strong> · 以動作分數選取</div>
+    <div class="sheet" id="sheet"></div>
+    <div id="rimCompare" hidden>
+      <nav><strong>逐幀檢查的穿框畫面</strong><button id="rimTime"></button><span id="rimWindow"></span></nav>
+      <small>這組 16 張只供對照，尚未替換訓練資料。下方「新版取樣」的判斷對應第一組。</small>
+      <div class="sheet" id="rimSheet"></div>
+    </div>
+    <div id="comparison" hidden>
+      <nav><strong>對照原 model5 的 16 張</strong><button id="originalPeak"></button>
+        <span id="originalWindow"></span></nav>
+      <small><span id="originalQuality"></span>請以最上方新版的 16 張填寫取樣判斷。</small>
+      <div class="sheet" id="originalSheet"></div>
+    </div>
+  </details>
+</section>
+<section id="fpPanel" hidden>
+  <nav><strong id="question">球有從上往下穿框嗎？</strong>
+    <span id="fpProgress" aria-live="polite"></span><progress id="progress"></progress></nav>
+  <nav id="fpChoices">
+    <button>4 秒內有進</button><button>只有後 1 秒進</button><button>沒進</button><button>看不清楚</button>
+    <button hidden>沒進 · 彈框</button><button hidden>沒進 · 麵包球</button><button hidden>沒進 · 傳球或遮擋</button><button hidden>沒進 · 其他</button>
+    <button id="fpReset">取消判斷</button>
+  </nav>
+  <nav><button id="fpCenter">定位預測中心</button><span id="fpInfo"></span></nav>
+  <details id="fpSamples"><summary>查看模型取樣的 48 張畫面</summary>
+    <small>按時間由左至右、由上到下排列。點縮圖可在影片定位原片幀。</small>
+    <div class="sheet" id="fpSheet"></div>
+  </details>
+  <nav><button id="fpNext">下一段待確認</button><button id="fpExport">下載 FP 複查清單</button>
+    <small id="fpSave"></small></nav>
+</section>
 <footer><label>這球有進嗎？
 <select id="verdict"><option value="">待確認</option><option>有進</option><option>沒進</option><option>看不清楚</option></select></label>
+<label id="qualityLabel" hidden>新版取樣有拍到進球嗎？
+<select id="quality"><option value="">待確認</option><option>有拍到</option><option>沒拍到</option><option>看不清楚</option></select></label>
 <label>修正原片時間 <input id="edit" placeholder="例如 02:10-02:13"></label>
 <button id="save">記下時間</button>
 <button id="export">下載審片清單</button><span id="status" aria-live="polite"></span></footer>
-<small>選擇結果時會暫停並記下判斷。時間有誤才需要填寫修正欄。橘框表示有紀錄，關頁前請下載清單。審片不會改寫訓練標註。</small>
+<small id="instructions">選擇結果時會暫停並記下判斷。時間有誤才需要填寫修正欄。橘框表示有紀錄，關頁前請下載清單。審片不會改寫訓練標註。</small>
+<nav id="filters" hidden><label>篩選本場球號
+<select id="filter"><option value="all">全部</option><option value="train">訓練進球</option>
+<option value="low">訓練 · 峰值低於 __GATE__</option><option value="shifted">訓練 · 取樣已平移</option>
+<option value="changed">訓練 · 與 model5 取樣不同</option>
+<option value="tail">訓練 · 高峰在最後 1 秒</option>
+<option value="oldMissed">舊取樣沒拍到</option>
+<option value="missed">已標為沒拍到</option></select></label><small id="count"></small></nav>
 <div id="list"></div>
 <script>
 const games = __DATA__;
+const fp48 = __FP48__;
+const train48 = __TRAIN48__;
+const fps = __FPS__, gate = __GATE__;
 const $ = id => document.getElementById(id);
 const video = $('player');
 const changes = {};
 const verdicts = {};
+const quality = {};
+for (const [id, rows] of Object.entries(games)) {
+  for (const row of rows) {
+    if (row.frames && row.sample_review?.start === row.frames[0]) {
+      quality[id + ' #' + row.id] = row.sample_review.quality;
+    }
+  }
+}
 let game, index;
 
 function key(position = index) {
   return game + ' #' + games[game][position].id;
 }
 
+function stamp(frame) {
+  const ms = Math.round(frame * 1000 / fps);
+  const pad = n => String(n).padStart(2, '0');
+  return pad(Math.floor(ms / 60000)) + ':' + pad(Math.floor(ms / 1000) % 60)
+    + '.' + String(ms % 1000).padStart(3, '0');
+}
+
+function seekFrame(frame) {
+  if (inReview()) {
+    video.pause();
+    video.currentTime = (frame - reviewRows[index].frames[0]) / fps;
+    return;
+  }
+  const row = games[game][index];
+  video.pause();
+  video.currentTime = row.offset + Math.max(0, frame / fps - row.start);
+}
+
+function showSheet() {
+  const row = games[game][index];
+  drawFrames($('sheet'), row);
+  drawFrames($('rimSheet'), row.rim);
+  drawFrames($('originalSheet'), row.original);
+}
+
+function drawFrames(grid, row) {
+  grid.replaceChildren();
+  if (!row?.frames || !grid.closest('details').open) return;
+  const rows = row.frames.length / 8;
+  grid.style.setProperty('--sheet', 'url(data:image/jpeg;base64,' + row.sheet + ')');
+  grid.style.setProperty('--height', rows * 100 + '%');
+  row.frames.forEach((frame, i) => {
+    const button = document.createElement('button');
+    const img = document.createElement('span');
+    img.style.backgroundSize = '800% var(--height)';
+    img.style.backgroundPosition = (i % 8) * 100 / 7 + '% ' + Math.floor(i / 8) * 100 / (rows - 1) + '%';
+    button.append(img, stamp(frame));
+    button.title = '原片第 ' + frame + ' 幀';
+    button.onclick = () => seekFrame(frame);
+    grid.append(button);
+  });
+}
+$('samples').ontoggle = () => { if ($('samples').open) video.pause(); showSheet(); };
+
+const roles = {train:'訓練', val:'驗證', test:'測試'};
+function showMotion(row) {
+  $('motion').hidden = $('filters').hidden = !row.role;
+  $('qualityLabel').hidden = $('samples').hidden = !row.frames;
+  if (!row.role) return;
+  $('role').textContent = roles[row.role];
+  $('peak').textContent = '動作高峰 ' + stamp(row.peak) + ' · ' + row.score.toFixed(2) + ' 分';
+  $('peak').onclick = () => seekFrame(row.peak);
+  $('window').textContent = row.frames ? '新版取樣 ' + stamp(row.frames[0]) + ' – ' + stamp(row.frames.at(-1)) : '';
+  $('flags').textContent = [row.shifted && '取樣已平移', row.in_tail && '高峰在標註結束後', row.original && '與 model5 取樣不同'].filter(Boolean).join(' · ');
+  $('comparison').hidden = !row.original;
+  $('rimHint').hidden = $('rimCompare').hidden = !row.rim;
+  $('sampleTitle').textContent = row.rim ? '對照目前取樣與穿框畫面' : '查看新版取樣的 16 張畫面';
+  if (row.rim) {
+    $('rimTime').textContent = '穿框約 ' + stamp(row.rim.center);
+    $('rimTime').onclick = () => seekFrame(row.rim.center);
+    $('rimWindow').textContent = stamp(row.rim.frames[0]) + ' – ' + stamp(row.rim.frames.at(-1));
+  }
+  if (row.original) {
+    $('originalQuality').textContent = row.original.quality ? '舊取樣判斷為「' + row.original.quality + '」。' : '';
+    const original = row.original;
+    $('originalPeak').textContent = '動作高峰 ' + stamp(original.peak) + ' · ' + original.score.toFixed(2) + ' 分';
+    $('originalPeak').onclick = () => seekFrame(original.peak);
+    $('originalWindow').textContent = stamp(original.frames[0]) + ' – ' + stamp(original.frames.at(-1));
+  }
+  $('note').textContent = row.frames
+    ? '從標註起點搜尋至結束後 1 秒。動作高峰可能是其他動作，分數低於推論門檻 ' + gate + ' 仍可用來訓練。請展開畫面核對有沒有拍到穿框。'
+    : '這球沒有用作訓練正樣本。這裡只顯示延長 1 秒後的高峰供核對，實際評估另從整場找候選。';
+  showSheet();
+}
+
+function filterList() {
+  const filter = $('filter').value;
+  let count = 0;
+  games[game].forEach((row, i) => {
+    const match = filter === 'all' || (filter === 'train' && row.frames)
+      || (filter === 'low' && row.frames && row.score < gate)
+      || (filter === 'shifted' && row.shifted)
+      || (filter === 'changed' && row.original)
+      || (filter === 'tail' && row.frames && row.in_tail)
+      || (filter === 'oldMissed' && row.original?.quality === '沒拍到')
+      || (filter === 'missed' && quality[key(i)] === '沒拍到');
+    $('list').children[i].hidden = !match;
+    if (match) count++;
+  });
+  $('count').textContent = count + ' 球 · 點球號跳轉，影片仍按原順序播放';
+}
+$('filter').onchange = filterList;
+
 function update() {
-  $('where').textContent = key() + '　' + games[game][index].range;
+  const row = games[game][index];
+  $('where').textContent = key() + '　' + row.range;
+  showMotion(row);
   $('edit').value = changes[key()] || '';
   $('verdict').value = verdicts[key()] || '';
-  $('status').textContent = '已判斷 ' + Object.keys(verdicts).length + ' 球，修正時間 ' + Object.keys(changes).length + ' 球';
+  $('quality').value = quality[key()] || '';
+  $('status').textContent = '已判斷 ' + Object.keys(verdicts).length + ' 球，已檢查取樣 ' + Object.keys(quality).length + ' 球，修正時間 ' + Object.keys(changes).length + ' 球';
   Array.from($('list').children).forEach((button, i) => {
     button.classList.toggle('active', i === index);
-    button.classList.toggle('marked', !!changes[key(i)] || !!verdicts[key(i)]);
+    button.classList.toggle('marked', !!changes[key(i)] || !!verdicts[key(i)] || !!quality[key(i)]);
   });
+  filterList();
 }
 
 function jump(position) {
+  if (inReview()) {
+    const step = Math.sign(position - index);
+    while (step && position >= 0 && position < reviewRows.length && !inScope(position)) position += step;
+    if (position >= 0 && position < reviewRows.length) showFP(position, true);
+    return;
+  }
   index = Math.max(0, Math.min(games[game].length - 1, position));
   video.currentTime = games[game][index].offset;
   update();
@@ -72,16 +256,33 @@ function jump(position) {
 
 function show(id) {
   video.pause();
+  toggleFP(false);
   game = id;
   index = 0;
+  $('filter').value = 'all';
   video.src = id + '.mp4';
   video.playbackRate = Number($('rate').value);
   $('list').replaceChildren();
+  $('rimLinks').replaceChildren('穿框對照');
+  $('rimLinks').hidden = !games[id].some(row => row.rim);
   games[id].forEach((row, i) => {
     const button = document.createElement('button');
     button.textContent = '#' + row.id;
+    if (row.role) button.title = roles[row.role] + ' · ' + stamp(row.peak) + ' · ' + row.score.toFixed(2) + ' 分';
+    if (row.frames && row.score < gate) button.classList.add('check');
     button.onclick = () => jump(i);
     $('list').append(button);
+    if (row.rim) {
+      const link = document.createElement('button');
+      link.textContent = '#' + row.id;
+      link.onclick = () => {
+        index = i;
+        $('samples').open = true;
+        update();
+        seekFrame(row.rim.center);
+      };
+      $('rimLinks').append(link);
+    }
   });
   for (const button of $('tabs').children) {
     button.classList.toggle('active', button.dataset.g === id);
@@ -90,6 +291,162 @@ function show(id) {
 }
 
 const ids = Object.keys(games).filter(id => games[id].length);
+const fpChoices = Array.from($('fpChoices').querySelectorAll('button:not(#fpReset)'));
+const inReview = () => game === 'FP48' || game === 'TRAIN48';
+const isTraining = () => game === 'TRAIN48';
+const fpKey = row => 'basketball.' + game.toLowerCase() + '.' + row.game + '.' + row.start + '.' + row.end;
+let canSave = true;
+let reviewRows = [], answers = [];
+const sessions = new Map();
+const inScope = i => !isTraining() || !$('trainGame').value || reviewRows[i].game === $('trainGame').value;
+const pending = (_, i) => inScope(i) && !answers[i];
+function firstInScope() {
+  const next = reviewRows.findIndex(pending);
+  showFP(next < 0 ? reviewRows.findIndex((_, i) => inScope(i)) : next, false);
+}
+$('trainGame').onchange = firstInScope;
+for (const id of ['', ...new Set(train48.map(r => r.game).sort())]) {
+  $('trainGame').add(new Option(id || '全部場次', id));
+}
+function openReview(id) {
+  game = id;
+  reviewRows = isTraining() ? train48 : fp48;
+  if (!sessions.has(id)) {
+    sessions.set(id, reviewRows.map(row => {
+      try { return localStorage.getItem(fpKey(row)) ?? row.review ?? ''; }
+      catch { canSave = false; return row.review || ''; }
+    }));
+  }
+  answers = sessions.get(id);
+  toggleFP(true);
+  $('list').replaceChildren();
+  reviewRows.forEach((row, i) => {
+    const button = document.createElement('button');
+    button.onclick = () => jump(i);
+    $('list').append(button);
+  });
+  firstInScope();
+}
+let clipURL;
+function toggleFP(active) {
+  if (clipURL) URL.revokeObjectURL(clipURL);
+  clipURL = null;
+  $('fpPanel').hidden = !active;
+  $('fpIntro').hidden = !active || isTraining();
+  $('trainIntro').hidden = !active || !isTraining();
+  $('intro').hidden = $('instructions').hidden = document.querySelector('footer').hidden = active;
+  if (active) {
+    $('motion').hidden = $('filters').hidden = $('rimLinks').hidden = true;
+    for (const tab of $('tabs').children) tab.classList.toggle('active', tab.dataset.g === game);
+    $('question').textContent = isTraining() ? '這段看到了什麼？' : '球有從上往下穿框嗎？';
+    $('fpExport').textContent = isTraining() ? '下載全部候選判斷' : '下載 FP 複查清單';
+    for (const button of fpChoices) {
+      const label = button.textContent;
+      button.hidden = isTraining() ? label === '沒進' : label.startsWith('沒進 ·');
+    }
+  }
+}
+
+function updateFP() {
+  const scoped = answers.filter((_, i) => inScope(i));
+  const done = scoped.filter(Boolean).length;
+  $('progress').max = scoped.length;
+  $('progress').value = done;
+  $('fpProgress').textContent = '已確認 ' + done + ' / ' + scoped.length + '　待確認 ' + (scoped.length - done);
+  $('fpNext').disabled = done === scoped.length;
+  if (isTraining()) {
+    for (const option of $('trainGame').options) {
+      const left = train48.filter((r, i) => (!option.value || r.game === option.value) && !answers[i]).length;
+      option.textContent = (option.value || '全部場次') + ' · 待確認 ' + left;
+    }
+  }
+  $('fpReset').disabled = !answers[index];
+  $('fpSave').textContent = canSave ? '判斷保留在此瀏覽器。下載清單可備份或分享。' : '此瀏覽器無法保存，關頁前請下載清單。';
+  fpChoices.forEach(button => {
+    const active = button.textContent === answers[index];
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  Array.from($('list').children).forEach((button, i) => {
+    button.hidden = !inScope(i);
+    button.classList.toggle('active', i === index);
+    button.classList.toggle('marked', !!answers[i]);
+    button.textContent = reviewRows[i].game + ' #' + reviewRows[i].id + (answers[i] ? ' ✓' : '');
+    button.title = answers[i] || '待確認';
+  });
+}
+
+function showFP(position, play) {
+  video.pause();
+  index = Math.max(0, Math.min(reviewRows.length - 1, position));
+  const row = reviewRows[index];
+  if (clipURL) URL.revokeObjectURL(clipURL);
+  const bytes = Uint8Array.from(atob(row.video), c => c.charCodeAt(0));
+  clipURL = URL.createObjectURL(new Blob([bytes], {type:'video/mp4'}));
+  video.src = clipURL;
+  video.playbackRate = Number($('rate').value);
+  $('where').textContent = (isTraining() ? '候選 #' : 'FP #') + row.id + '　' + row.game + '　' + stamp(row.start * fps) + ' – ' + stamp(row.end * fps);
+  $('fpCenter').textContent = '預測中心 ' + stamp(row.center * fps);
+  $('fpInfo').textContent = '進球分數 ' + row.score.toFixed(3);
+  if (row.supplemental) $('fpInfo').textContent += '　補充抽查 · 未超過 0.5';
+  if (isTraining()) {
+    const related = train48.filter(r => r.game === row.game && r.id !== row.id &&
+      r.start < row.end && row.start < r.end);
+    $('overlap').textContent = related.length
+      ? '與 ' + related.map(r => '#' + r.id).join('、') + ' 重疊，請依這段的 4 秒畫面單獨判斷。'
+      : '候選來自訓練區間，判斷不會自動加入訓練。';
+  }
+  if (!isTraining()) $('fpInfo').textContent += '　最近標註 #' + row.nearest + '　' + row.annot + '　距區間 ' + row.distance + ' 秒';
+  drawFrames($('fpSheet'), row);
+  updateFP();
+  if (play) video.play().catch(() => {});
+}
+
+$('fpCenter').onclick = () => seekFrame(Math.round(reviewRows[index].center * fps));
+$('fpSamples').ontoggle = () => {
+  if (!inReview()) return;
+  if ($('fpSamples').open) video.pause();
+  drawFrames($('fpSheet'), reviewRows[index]);
+};
+for (const button of [...fpChoices, $('fpReset')]) {
+  button.onclick = () => {
+    video.pause();
+    answers[index] = button === $('fpReset') ? '' : button.textContent;
+    try { localStorage.setItem(fpKey(reviewRows[index]), answers[index]); }
+    catch { canSave = false; }
+    updateFP();
+  };
+}
+$('fpNext').onclick = () => {
+  let next = answers.findIndex((value, i) => i > index && pending(value, i));
+  if (next < 0) next = answers.findIndex(pending);
+  if (next >= 0) jump(next);
+};
+$('fpExport').onclick = () => {
+  if (isTraining()) {
+    const lines = ['候選編號\t場次\t切分\t原片起點秒\t原片終點秒\t進球分數\t人工判斷\t48幀編號'];
+    train48.forEach((r, i) => lines.push([r.id, r.game, r.role, r.start, r.end, r.score,
+      answers[i] || '待確認', r.frames.join(',')].join('\t')));
+    downloadReview(lines, train48[0].dense ? 'train48-all-review.tsv' : 'train48-review.tsv');
+    return;
+  }
+  const lines = ['FP編號\t場次\t原片起點\t原片終點\t預測中心\t進球分數\t最近標註編號\t最近標註區間\t距區間秒數\t人工判斷\t48幀編號'];
+  fp48.forEach((r, i) => lines.push([r.id, r.game, stamp(r.start * fps), stamp(r.end * fps),
+    stamp(r.center * fps), r.score, r.nearest, r.annot, r.distance, answers[i] || '待確認', r.frames.join(',')].join('\t')));
+  downloadReview(lines, 'fp48-review.tsv');
+};
+for (const [id, tab, label, rows] of [
+  ['TRAIN48', 'trainTab', '訓練｜負樣本候選', train48],
+  ['FP48', 'fpTab', '48 張｜FP 複查', fp48]
+]) {
+  if (!rows.length) continue;
+  const button = document.createElement('button');
+  button.id = tab;
+  button.dataset.g = id;
+  button.textContent = label + ' · ' + rows.length + ' 段';
+  button.onclick = () => openReview(id);
+  $('tabs').append(button);
+}
 for (const id of ids) {
   const button = document.createElement('button');
   button.textContent = '第 ' + Number(id.slice(1)) + ' 部　' + games[id].length + ' 球';
@@ -117,8 +474,18 @@ video.ontimeupdate = () => {
     update();
   }
 };
+video.onended = () => {
+  if (inReview() && $('loop').checked) video.play().catch(() => {});
+};
 
 $('edit').onfocus = () => video.pause();
+$('quality').onfocus = () => video.pause();
+$('quality').onchange = () => {
+  video.pause();
+  if ($('quality').value) quality[key()] = $('quality').value;
+  else delete quality[key()];
+  update();
+};
 $('verdict').onfocus = () => video.pause();
 $('verdict').onchange = () => {
   video.pause();
@@ -140,21 +507,35 @@ $('save').onclick = () => {
 };
 
 $('export').onclick = () => {
-  const lines = ['場次\t球號\t原片時間\t判斷\t修正時間'];
+  const lines = ['場次\t球號\t原片時間\t判斷\t修正時間\t切分\t區間高峰時間\t高峰幀\t動作分數\t取樣起點\t取樣終點\t取樣平移\t16幀編號\t16幀原片時間\t取樣判斷\t舊高峰時間\t舊分數\t舊取樣起點\t舊取樣終點\t舊取樣判斷\t穿框參考時間\t穿框參考幀'];
   for (const id of ids) {
     for (const row of games[id]) {
       const k = id + ' #' + row.id;
-      lines.push([id, row.id, row.range, verdicts[k] || '待確認', changes[k] || ''].join('\t'));
+      const frames = row.frames || [];
+      lines.push([id, row.id, row.range, verdicts[k] || '待確認', changes[k],
+        roles[row.role], row.role && stamp(row.peak), row.peak, row.score?.toFixed(3),
+        row.frames && stamp(frames[0]), row.frames && stamp(frames.at(-1)),
+        row.frames && (row.shifted ? '是' : '否'), frames.join(','),
+        frames.map(stamp).join(','), row.frames && (quality[k] || '待確認'),
+        row.original && stamp(row.original.peak), row.original?.score.toFixed(3),
+        row.original && stamp(row.original.frames[0]), row.original && stamp(row.original.frames.at(-1)), row.original?.quality,
+        row.rim && stamp(row.rim.center), row.rim?.center].join('\t'));
     }
   }
+  downloadReview(lines, 'shot-review.tsv');
+};
+
+function downloadReview(lines, name) {
   const link = document.createElement('a');
-  link.download = 'shot-review.tsv';
+  link.download = name;
   link.href = URL.createObjectURL(new Blob(['\uFEFF', lines.join('\n')], {type:'text/tab-separated-values;charset=utf-8'}));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-};
+}
 
-if (ids.length) show(ids[0]);
+if (train48.length && (location.hash === '#train48' || (!ids.length && !fp48.length))) openReview('TRAIN48');
+else if (fp48.length && (location.hash === '#fp48' || !ids.length)) openReview('FP48');
+else if (ids.length) show(ids[0]);
 else $('save').disabled = true;
 </script>
 </html>
